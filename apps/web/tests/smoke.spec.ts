@@ -64,15 +64,21 @@ test('@notification deep-link opens alerts and keeps unread increment idempotent
 
   await page.goto('/?tab=alerts&alertId=a1&newCount=2&notificationId=notif-1');
   await expect(page.getByRole('heading', { name: 'Alerts' })).toBeVisible();
-  await expect(page.locator('.alert-badge')).toHaveText('2');
+  // Count lives on the card. The nav dot only says some alert is unread.
+  const newBadge = page.locator('.alert-new-badge');
+  const navDot = page.locator('.nav-alert-dot');
+  await expect(newBadge).toHaveText('New items (2)');
+  await expect(navDot).toBeVisible();
 
   await page.reload();
-  await expect(page.locator('.alert-badge')).toHaveText('2');
+  await expect(newBadge).toHaveText('New items (2)');
+  await expect(navDot).toBeVisible();
 
   await page.getByRole('button', { name: 'Alerts' }).click();
   await page.getByRole('heading', { name: 'Test Alert' }).click();
   await page.getByRole('button', { name: 'Alerts' }).click();
-  await expect(page.locator('.alert-badge')).toHaveCount(0);
+  await expect(newBadge).toHaveCount(0);
+  await expect(navDot).toHaveCount(0);
 });
 
 test('@notification multiple alert notifications keep per-alert unread isolation', async ({ page }) => {
@@ -87,15 +93,22 @@ test('@notification multiple alert notifications keep per-alert unread isolation
     );
   });
 
-  await page.goto('/?tab=alerts&alertId=a1&newCount=2&notificationId=n1');
-  await page.goto('/?tab=alerts&alertId=a2&newCount=1&notificationId=n2');
-
   const cards = page.locator('.alert-card');
-  await expect(cards.nth(0).locator('.alert-badge')).toHaveText('2');
-  await expect(cards.nth(1).locator('.alert-badge')).toHaveText('1');
+  const navDot = page.locator('.nav-alert-dot');
+
+  await page.goto('/?tab=alerts&alertId=a1&newCount=2&notificationId=n1');
+  // The next navigation reads localStorage. Wait until this increment is on screen.
+  await expect(cards.nth(0).locator('.alert-new-badge')).toHaveText('New items (2)');
+
+  await page.goto('/?tab=alerts&alertId=a2&newCount=1&notificationId=n2');
+  await expect(cards.nth(0).locator('.alert-new-badge')).toHaveText('New items (2)');
+  await expect(cards.nth(1).locator('.alert-new-badge')).toHaveText('New items (1)');
+  await expect(navDot).toBeVisible();
 
   await cards.nth(0).click();
   await page.getByRole('button', { name: 'Alerts' }).click();
-  await expect(cards.nth(0).locator('.alert-badge')).toHaveCount(0);
-  await expect(cards.nth(1).locator('.alert-badge')).toHaveText('1');
+  await expect(cards.nth(0).locator('.alert-new-badge')).toHaveCount(0);
+  await expect(cards.nth(1).locator('.alert-new-badge')).toHaveText('New items (1)');
+  // The second alert is still unread, so the shared nav dot stays.
+  await expect(navDot).toBeVisible();
 });
