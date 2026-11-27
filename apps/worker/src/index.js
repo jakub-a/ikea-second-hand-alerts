@@ -569,7 +569,9 @@ async function sendPush(subscription, payload, env) {
 
   if (!res.ok) {
     const textBody = await res.text();
-    throw new Error(`Push failed: ${res.status} ${textBody}`);
+    const error = new Error(`Push failed: ${res.status} ${textBody}`);
+    error.status = res.status;
+    throw error;
   }
 
   return { status: res.status };
@@ -686,6 +688,7 @@ async function processSubscriptions(env, options = {}) {
 
       const seen = options.force ? new Set() : new Set(record.lastSeenIds || []);
       const endpointKey = key.name.replace('sub:', '');
+      let subscriptionRemoved = false;
       for (const alert of activeAlerts) {
         summary.alertsEvaluated += 1;
         const normalizedKeywords = normalizeAlertKeywords(alert.keywords || []);
@@ -761,10 +764,20 @@ async function processSubscriptions(env, options = {}) {
           notificationId
         };
         if (!dryRun) {
-          await enqueueNotification(env, endpointKey, payload);
-          summary.notificationsQueued += 1;
-          await sendPush(record.subscription, null, env);
-          summary.notificationsSent += 1;
+          try {
+            await enqueueNotification(env, endpointKey, payload);
+            summary.notificationsQueued += 1;
+            await sendPush(record.subscription, null, env);
+            summary.notificationsSent += 1;
+          } catch (err) {
+            console.error(`[push] ${endpointKey}: ${err?.message || err}`);
+            if (err?.status === 404 || err?.status === 410) {
+              await env.SUBSCRIPTIONS.delete(key.name);
+              await env.SUBSCRIPTIONS.delete(`notif:${endpointKey}`);
+              subscriptionRemoved = true;
+              break;
+            }
+          }
         }
       }
 
@@ -776,7 +789,7 @@ async function processSubscriptions(env, options = {}) {
         }
       }
 
-      if (!dryRun) {
+      if (!dryRun && !subscriptionRemoved) {
         record.lastSeenIds = updatedIds.slice(0, 200);
         await env.SUBSCRIPTIONS.put(key.name, JSON.stringify(record));
       }

@@ -1,6 +1,66 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 
+function base64UrlEncode(bytes) {
+  return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function generateVapidKeys() {
+  const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+  const jwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+  return {
+    VAPID_PUBLIC_KEY: base64UrlEncode(publicRaw),
+    VAPID_PRIVATE_KEY: jwk.d
+  };
+}
+
+function createMemoryKv(records = {}) {
+  const data = new Map(Object.entries(records));
+  return {
+    data,
+    list: vi.fn(async ({ prefix } = {}) => ({
+      keys: [...data.keys()]
+        .filter((name) => !prefix || name.startsWith(prefix))
+        .map((name) => ({ name })),
+      cursor: undefined
+    })),
+    get: vi.fn(async (key) => (data.has(key) ? data.get(key) : null)),
+    put: vi.fn(async (key, value) => {
+      data.set(key, value);
+    }),
+    delete: vi.fn(async (key) => {
+      data.delete(key);
+    })
+  };
+}
+
+function listingSubscription(endpoint, alertId) {
+  return {
+    endpoint,
+    subscription: {
+      endpoint,
+      keys: { auth: 'test-auth', p256dh: 'test-p256' }
+    },
+    alerts: [
+      {
+        id: alertId,
+        name: 'Billy',
+        keywords: ['billy'],
+        storeIds: ['294'],
+        active: true
+      }
+    ],
+    lastSeenIds: []
+  };
+}
+
+async function runScheduled(env) {
+  const waits = [];
+  await worker.scheduled({}, env, { waitUntil: (promise) => waits.push(promise) });
+  await Promise.all(waits);
+}
+
 function createEnv(recordOverride = {}) {
   const subscriptionRecord = {
     endpoint: 'https://push.example.com/sub-1',
@@ -234,6 +294,90 @@ describe('/api/run-alerts integration', () => {
 
     expect(queries).toEqual(expect.arrayContaining(['billy shelf', 'billy', 'shelf']));
     expect(alert.offersFresh).toBe(1);
+  });
+
+  it.each([404, 410])('drops a subscription on push %s and still checks later ones', async (status) => {
+    const kv = createMemoryKv({
+      'sub:dead': JSON.stringify(listingSubscription('https://push.example.com/dead', 'a-dead')),
+      'sub:live': JSON.stringify(listingSubscription('https://push.example.com/live', 'a-live'))
+    });
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    const pushUrls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const target = new URL(url);
+        if (target.hostname === 'ikea.example.test') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 1,
+              content: [{ id: 'g', title: 'BILLY shelf', offers: [{ id: 'billy-1' }] }]
+            })
+          };
+        }
+        pushUrls.push(`${target.origin}${target.pathname}`);
+        if (target.pathname === '/dead') {
+          return { ok: false, status, text: async () => 'gone' };
+        }
+        return { ok: true, status: 201, text: async () => '' };
+      })
+    );
+
+    await runScheduled(env);
+
+    expect(pushUrls).toContain('https://push.example.com/live');
+    expect(kv.data.has('sub:dead')).toBe(false);
+    expect(kv.delete).toHaveBeenCalledWith('sub:dead');
+    expect(kv.delete).toHaveBeenCalledWith('notif:dead');
+    expect(kv.data.has('sub:live')).toBe(true);
+  });
+
+  it('keeps a subscription when the push service returns another error', async () => {
+    const kv = createMemoryKv({
+      'sub:flaky': JSON.stringify(listingSubscription('https://push.example.com/flaky', 'a-flaky')),
+      'sub:live': JSON.stringify(listingSubscription('https://push.example.com/live', 'a-live'))
+    });
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    const pushUrls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const target = new URL(url);
+        if (target.hostname === 'ikea.example.test') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 1,
+              content: [{ id: 'g', title: 'BILLY shelf', offers: [{ id: 'billy-1' }] }]
+            })
+          };
+        }
+        pushUrls.push(`${target.origin}${target.pathname}`);
+        if (target.pathname === '/flaky') {
+          return { ok: false, status: 500, text: async () => 'unavailable' };
+        }
+        return { ok: true, status: 201, text: async () => '' };
+      })
+    );
+
+    await runScheduled(env);
+
+    expect(pushUrls).toEqual([
+      'https://push.example.com/flaky',
+      'https://push.example.com/live'
+    ]);
+    expect(kv.delete).not.toHaveBeenCalled();
+    expect(kv.data.has('sub:flaky')).toBe(true);
+    expect(kv.data.has('sub:live')).toBe(true);
   });
 
   it('handles malformed offer payloads without crashing', async () => {
