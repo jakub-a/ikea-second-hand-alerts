@@ -749,7 +749,7 @@ export default function App() {
     let cancelled = false;
     const runStartupDiffCheck = async () => {
       const previousSnapshot = loadAlertOfferSnapshot();
-      const nextSnapshot = {};
+      const nextSnapshot = { ...previousSnapshot };
       const alertResults = await Promise.all(
         activeAlerts.map(async (alert) => {
           try {
