@@ -351,9 +351,8 @@ async function sendTestNotification() {
   return data?.status || 'ok';
 }
 
-async function runAlertCheckNow(force = false) {
-  const url = force ? `${API_BASE}/api/run-alerts?force=1` : `${API_BASE}/api/run-alerts`;
-  const res = await fetch(url, {
+async function runAlertCheckNow() {
+  const res = await fetch(`${API_BASE}/api/run-alerts`, {
     method: 'POST'
   });
   if (!res.ok) throw new Error('Failed to run alert check.');
@@ -1354,20 +1353,6 @@ export default function App() {
                     }}
                   >
                     Run Alert Check
-                  </button>
-                  <button
-                    className="subtle"
-                    onClick={async () => {
-                      try {
-                        setStatus('');
-                        await runAlertCheckNow(true);
-                        setStatus('Forced alert check triggered.');
-                      } catch (err) {
-                        setStatus(err.message || 'Failed to run alert check.');
-                      }
-                    }}
-                  >
-                    Run Alert Check (Force)
                   </button>
                   <button
                     className="subtle"

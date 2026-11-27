@@ -140,4 +140,24 @@ describe('App', () => {
       'New items'
     );
   });
+
+  it('runs an alert check without the forced endpoint', async () => {
+    localStorage.setItem('ikea-debug-mode', 'true');
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+
+    expect(screen.queryByRole('button', { name: 'Run Alert Check (Force)' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Run Alert Check' }));
+
+    await waitFor(() => {
+      const runCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/run-alerts'));
+      expect(runCall).toBeTruthy();
+      expect(String(runCall[0])).toBe('/api/run-alerts');
+      expect(runCall[1]).toMatchObject({ method: 'POST' });
+    });
+    expect(screen.getByText('Alert check triggered.')).toBeInTheDocument();
+  });
 });
