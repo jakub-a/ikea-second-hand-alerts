@@ -380,6 +380,63 @@ describe('/api/run-alerts integration', () => {
     expect(kv.data.has('sub:live')).toBe(true);
   });
 
+  it('keeps seen ids from a store whose fetch failed', async () => {
+    const record = {
+      ...listingSubscription('https://push.example.com/sub-1', 'a-billy'),
+      alerts: [
+        {
+          id: 'a-billy',
+          name: 'Billy',
+          keywords: ['billy'],
+          storeIds: ['294', '203'],
+          active: true
+        }
+      ],
+      lastSeenIds: ['from-294']
+    };
+    const kv = createMemoryKv({ 'sub:abc': JSON.stringify(record) });
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    let wroclawDown = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const target = new URL(url);
+        if (target.hostname !== 'ikea.example.test') {
+          return { ok: true, status: 201, text: async () => '' };
+        }
+        const storeId = target.searchParams.get('storeIds');
+        if (wroclawDown && storeId === '294') {
+          return { ok: false, status: 503, text: async () => 'down' };
+        }
+        const id = storeId === '294' ? 'from-294' : 'from-203';
+        return {
+          ok: true,
+          json: async () => ({
+            totalPages: 1,
+            content: [{ id: `g-${id}`, title: 'BILLY shelf', offers: [{ id }] }]
+          })
+        };
+      })
+    );
+
+    const failedRun = await worker.fetch(new Request('https://worker.test/api/run-alerts', { method: 'POST' }), env);
+    expect(failedRun.status).toBe(200);
+
+    wroclawDown = false;
+    const recovered = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' }),
+      env
+    );
+    const data = await recovered.json();
+    const alert = data.summary.subscriptions[0].alerts.find((item) => item.alertId === 'a-billy');
+    expect(alert.offersFresh).toBe(0);
+    expect(alert.offersSuppressedBySeen).toBe(2);
+  });
+
   it('keeps seen ids and alerts when the endpoint already exists', async () => {
     const kv = createMemoryKv();
     const env = { IKEA_API_BASE: 'https://ikea.example.test', SUBSCRIPTIONS: kv };

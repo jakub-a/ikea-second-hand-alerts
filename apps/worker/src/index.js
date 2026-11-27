@@ -673,6 +673,7 @@ async function processSubscriptions(env, options = {}) {
       const activeAlerts = alerts.filter((alert) => alert.active);
       subscriptionSummary.activeAlerts = activeAlerts.length;
       const offerCache = new Map();
+      let fetchFailed = false;
 
       async function loadKeywordOffers(storeId, keyword) {
         const query = normalizeQuery(keyword);
@@ -683,6 +684,7 @@ async function processSubscriptions(env, options = {}) {
           const offers = await fetchAlertQuery({ storeId, query }, env);
           result = { ok: true, offers };
         } catch (err) {
+          fetchFailed = true;
           result = { ok: false, offers: [], error: err };
           if (debug) {
             subscriptionSummary.fetchErrors.push({
@@ -800,7 +802,10 @@ async function processSubscriptions(env, options = {}) {
       }
 
       if (!dryRun && !subscriptionRemoved) {
-        record.lastSeenIds = updatedIds.slice(0, 200);
+        const nextIds = fetchFailed
+          ? [...new Set([...(record.lastSeenIds || []), ...updatedIds])]
+          : updatedIds;
+        record.lastSeenIds = nextIds.slice(0, 200);
         await env.SUBSCRIPTIONS.put(key.name, JSON.stringify(record));
       }
       summary.subscriptionsProcessed += 1;
