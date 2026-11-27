@@ -380,6 +380,120 @@ describe('/api/run-alerts integration', () => {
     expect(kv.data.has('sub:live')).toBe(true);
   });
 
+  it('alerts when a grouped listing has an unseen child offer', async () => {
+    const env = createEnv({
+      alerts: [
+        {
+          id: 'a-billy',
+          name: 'Billy',
+          keywords: ['billy'],
+          storeIds: ['294'],
+          active: true
+        }
+      ],
+      lastSeenIds: ['child-1']
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          totalPages: 1,
+          content: [
+            {
+              id: 'group-1',
+              title: 'BILLY shelf',
+              offers: [{ id: 'child-1' }, { id: 'child-2' }]
+            }
+          ]
+        })
+      }))
+    );
+
+    const response = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' }),
+      env
+    );
+    const data = await response.json();
+    const alert = data.summary.subscriptions[0].alerts.find((item) => item.alertId === 'a-billy');
+    expect(alert.offersFresh).toBe(1);
+    expect(alert.offersSuppressedBySeen).toBe(0);
+  });
+
+  it('keeps seen ids per alert', async () => {
+    const env = createEnv({
+      alerts: [
+        { id: 'a1', name: 'One', keywords: ['billy'], storeIds: ['294'], active: true },
+        { id: 'a2', name: 'Two', keywords: ['billy'], storeIds: ['294'], active: true }
+      ],
+      lastSeenIds: [],
+      seenIdsByAlert: { a1: ['listing-1'], a2: [] }
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          totalPages: 1,
+          content: [{ id: 'group-1', title: 'BILLY shelf', offers: [{ id: 'listing-1' }] }]
+        })
+      }))
+    );
+
+    const response = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' }),
+      env
+    );
+    const data = await response.json();
+    const alerts = data.summary.subscriptions[0].alerts;
+    expect(alerts.find((item) => item.alertId === 'a1').offersSuppressedBySeen).toBe(1);
+    expect(alerts.find((item) => item.alertId === 'a1').offersFresh).toBe(0);
+    expect(alerts.find((item) => item.alertId === 'a2').offersFresh).toBe(1);
+  });
+
+  it('retains every current offer id instead of capping at 200', async () => {
+    const offers = Array.from({ length: 201 }, (_, index) => ({
+      id: `group-${index}`,
+      title: 'BILLY shelf',
+      offers: [{ id: `id-${index}` }]
+    }));
+    const record = {
+      ...listingSubscription('https://push.example.com/sub-1', 'a-billy'),
+      seenIdsByAlert: { 'a-billy': ['gone-id'] }
+    };
+    const kv = createMemoryKv({ 'sub:abc': JSON.stringify(record) });
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const target = new URL(url);
+        if (target.hostname !== 'ikea.example.test') {
+          return { ok: true, status: 201, text: async () => '' };
+        }
+        return { ok: true, json: async () => ({ totalPages: 1, content: offers }) };
+      })
+    );
+
+    const first = await worker.fetch(new Request('https://worker.test/api/run-alerts', { method: 'POST' }), env);
+    expect(first.status).toBe(200);
+    const stored = JSON.parse(kv.data.get('sub:abc'));
+    expect(stored.seenIdsByAlert['a-billy']).toHaveLength(201);
+    expect(stored.seenIdsByAlert['a-billy']).not.toContain('gone-id');
+
+    const second = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' }),
+      env
+    );
+    const data = await second.json();
+    const alert = data.summary.subscriptions[0].alerts.find((item) => item.alertId === 'a-billy');
+    expect(alert.offersFresh).toBe(0);
+    expect(alert.offersSuppressedBySeen).toBe(201);
+  });
+
   it('keeps seen ids from a store whose fetch failed', async () => {
     const record = {
       ...listingSubscription('https://push.example.com/sub-1', 'a-billy'),

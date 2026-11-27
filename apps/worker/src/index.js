@@ -608,16 +608,26 @@ async function enqueueNotification(env, key, payload) {
   await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue }), { expirationTtl: 300 });
 }
 
-function resolveOfferId(offer) {
-  return (
-    offer?.offers?.[0]?.id ||
-    offer?.offers?.[0]?.offerUuid ||
+function resolveOfferIds(offer) {
+  if (Array.isArray(offer?.offers)) {
+    const childIds = [];
+    for (const child of offer.offers) {
+      const id = child?.id || child?.offerUuid;
+      if (id) childIds.push(id);
+    }
+    if (childIds.length > 0) return childIds;
+  }
+  const fallback =
     offer?.id ||
     offer?.offerId ||
     offer?.articleNumbers?.[0] ||
     offer?.articleNumber ||
-    null
-  );
+    null;
+  return fallback ? [fallback] : [];
+}
+
+function resolveOfferId(offer) {
+  return resolveOfferIds(offer)[0] || null;
 }
 
 function pushMissSample(samples, reason, offer) {
@@ -673,7 +683,6 @@ async function processSubscriptions(env, options = {}) {
       const activeAlerts = alerts.filter((alert) => alert.active);
       subscriptionSummary.activeAlerts = activeAlerts.length;
       const offerCache = new Map();
-      let fetchFailed = false;
 
       async function loadKeywordOffers(storeId, keyword) {
         const query = normalizeQuery(keyword);
@@ -684,7 +693,6 @@ async function processSubscriptions(env, options = {}) {
           const offers = await fetchAlertQuery({ storeId, query }, env);
           result = { ok: true, offers };
         } catch (err) {
-          fetchFailed = true;
           result = { ok: false, offers: [], error: err };
           if (debug) {
             subscriptionSummary.fetchErrors.push({
@@ -698,21 +706,34 @@ async function processSubscriptions(env, options = {}) {
         return result;
       }
 
-      const seen = options.force ? new Set() : new Set(record.lastSeenIds || []);
       const endpointKey = key.name.replace('sub:', '');
       let subscriptionRemoved = false;
+      const seenIdsByAlert = { ...(record.seenIdsByAlert || {}) };
       for (const alert of activeAlerts) {
         summary.alertsEvaluated += 1;
+        const alertId = alert.id || 'legacy';
+        const storedIds = Array.isArray(seenIdsByAlert[alertId])
+          ? seenIdsByAlert[alertId]
+          : (record.lastSeenIds || []);
+        const seen = options.force ? new Set() : new Set(storedIds);
         const normalizedKeywords = normalizeAlertKeywords(alert.keywords || []);
         const groups = [];
         const keywords = (alert.keywords || []).map((keyword) => normalizeQuery(keyword)).filter(Boolean);
+        let alertFetchFailed = false;
         for (const storeId of alert.storeIds || []) {
           for (const keyword of keywords) {
             const result = await loadKeywordOffers(storeId, keyword);
+            if (!result.ok) alertFetchFailed = true;
             groups.push(result.offers);
           }
         }
         const perStoreOffers = groups.length > 0 ? mergeUniqueOffersById(...groups) : [];
+        if (!dryRun && keywords.length > 0 && (alert.storeIds || []).length > 0) {
+          const currentIds = perStoreOffers.flatMap((offer) => resolveOfferIds(offer));
+          seenIdsByAlert[alertId] = alertFetchFailed
+            ? [...new Set([...storedIds, ...currentIds])]
+            : [...new Set(currentIds)];
+        }
         const alertDebug = {
           alertId: alert.id || 'unknown',
           name: alert.name || 'Alert',
@@ -736,13 +757,13 @@ async function processSubscriptions(env, options = {}) {
 
         const fresh = [];
         for (const offer of matches) {
-          const id = resolveOfferId(offer);
-          if (!id) {
+          const ids = resolveOfferIds(offer);
+          if (ids.length === 0) {
             alertDebug.offersMissingId += 1;
             pushMissSample(alertDebug.sampleMissReasons, 'missing_offer_id', offer);
             continue;
           }
-          if (seen.has(id)) {
+          if (ids.every((id) => seen.has(id))) {
             alertDebug.offersSuppressedBySeen += 1;
             pushMissSample(alertDebug.sampleMissReasons, 'seen_offer', offer);
             continue;
@@ -793,19 +814,8 @@ async function processSubscriptions(env, options = {}) {
         }
       }
 
-      const updatedIds = [];
-      for (const result of offerCache.values()) {
-        for (const offer of result.offers) {
-          const id = resolveOfferId(offer);
-          if (id) updatedIds.push(id);
-        }
-      }
-
       if (!dryRun && !subscriptionRemoved) {
-        const nextIds = fetchFailed
-          ? [...new Set([...(record.lastSeenIds || []), ...updatedIds])]
-          : updatedIds;
-        record.lastSeenIds = nextIds.slice(0, 200);
+        record.seenIdsByAlert = seenIdsByAlert;
         await env.SUBSCRIPTIONS.put(key.name, JSON.stringify(record));
       }
       summary.subscriptionsProcessed += 1;
