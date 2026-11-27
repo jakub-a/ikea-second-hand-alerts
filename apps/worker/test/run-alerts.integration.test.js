@@ -113,6 +113,129 @@ describe('/api/run-alerts integration', () => {
     expect(tradfri.offersSuppressedBySeen).toBe(1);
   });
 
+  it('queries and paginates each alert keyword once per store', async () => {
+    const env = createEnv({
+      alerts: [
+        {
+          id: 'a-billy',
+          name: 'Billy',
+          keywords: [' billy '],
+          storeIds: ['294'],
+          active: true
+        },
+        {
+          id: 'a-billy-again',
+          name: 'Billy again',
+          keywords: ['billy'],
+          storeIds: ['294'],
+          active: true
+        },
+        {
+          id: 'a-kallax',
+          name: 'Kallax',
+          keywords: ['kallax'],
+          storeIds: ['294'],
+          active: true
+        }
+      ]
+    });
+    const calls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const target = new URL(url);
+        calls.push(target);
+        const query = target.searchParams.get('query');
+        const page = target.searchParams.get('page');
+        if (query === 'billy' && page === '0') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 2,
+              content: [{ id: 'g0', title: 'BILLY bookcase', offers: [{ id: 'billy-p0' }] }]
+            })
+          };
+        }
+        if (query === 'billy' && page === '1') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 2,
+              content: [{ id: 'g1', title: 'BILLY shelf', offers: [{ id: 'billy-p1' }] }]
+            })
+          };
+        }
+        if (query === 'kallax' && page === '0') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 1,
+              content: [{ id: 'gk', title: 'KALLAX shelf', offers: [{ id: 'kallax-1' }] }]
+            })
+          };
+        }
+        throw new Error(`Unexpected IKEA request ${target.pathname}${target.search}`);
+      })
+    );
+
+    const request = new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' });
+    const response = await worker.fetch(request, env);
+    const data = await response.json();
+    const alerts = data.summary.subscriptions[0].alerts;
+    const billy = alerts.find((alert) => alert.alertId === 'a-billy');
+    const billyAgain = alerts.find((alert) => alert.alertId === 'a-billy-again');
+    const kallax = alerts.find((alert) => alert.alertId === 'a-kallax');
+
+    expect(calls.filter((url) => url.searchParams.get('query') === 'billy')).toHaveLength(2);
+    expect(calls.filter((url) => url.searchParams.get('query') === 'kallax')).toHaveLength(1);
+    expect(billy.offersFresh).toBe(2);
+    expect(billyAgain.offersFresh).toBe(2);
+    expect(kallax.offersFresh).toBe(1);
+  });
+
+  it('falls back to query variants when the alert phrase returns nothing', async () => {
+    const env = createEnv({
+      alerts: [
+        {
+          id: 'a-phrase',
+          name: 'Billy shelf',
+          keywords: ['billy shelf'],
+          storeIds: ['294'],
+          active: true
+        }
+      ]
+    });
+    const queries = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const query = new URL(url).searchParams.get('query');
+        queries.push(query);
+        if (query === 'billy shelf') {
+          return { ok: true, json: async () => ({ totalPages: 1, content: [] }) };
+        }
+        if (query === 'billy') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 1,
+              content: [{ id: 'g', title: 'BILLY shelf', offers: [{ id: 'billy-1' }] }]
+            })
+          };
+        }
+        return { ok: true, json: async () => ({ totalPages: 1, content: [] }) };
+      })
+    );
+
+    const request = new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' });
+    const response = await worker.fetch(request, env);
+    const data = await response.json();
+    const alert = data.summary.subscriptions[0].alerts.find((item) => item.alertId === 'a-phrase');
+
+    expect(queries).toEqual(expect.arrayContaining(['billy shelf', 'billy', 'shelf']));
+    expect(alert.offersFresh).toBe(1);
+  });
+
   it('handles malformed offer payloads without crashing', async () => {
     const env = createEnv();
     vi.stubGlobal(

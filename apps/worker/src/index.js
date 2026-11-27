@@ -301,6 +301,29 @@ async function fetchOffers({ storeIds, languageCode, size, query }, env, { allPa
   return merged;
 }
 
+async function fetchAlertQuery({ storeId, query }, env) {
+  const normalizedQuery = normalizeQuery(query);
+  if (!normalizedQuery) return [];
+
+  const queryVariants = buildQueryVariants(normalizedQuery);
+  const primaryQuery = queryVariants[0] || undefined;
+  const payload = await fetchOffers(
+    { storeIds: String(storeId), query: primaryQuery },
+    env,
+    { allPages: true }
+  );
+  let offers = extractOffers(payload);
+  if (offers.length === 0 && queryVariants.length > 1) {
+    const fallbackPayloads = await Promise.all(
+      queryVariants.slice(1).map((variant) =>
+        fetchOffers({ storeIds: String(storeId), query: variant }, env, { allPages: true })
+      )
+    );
+    offers = mergeUniqueOffersById(offers, ...fallbackPayloads.map((item) => extractOffers(item)));
+  }
+  return offers;
+}
+
 function extractOffers(payload) {
   if (!payload) return [];
   if (Array.isArray(payload.content)) return payload.content;
@@ -637,22 +660,28 @@ async function processSubscriptions(env, options = {}) {
 
       const activeAlerts = alerts.filter((alert) => alert.active);
       subscriptionSummary.activeAlerts = activeAlerts.length;
-      const storeIds = [...new Set(activeAlerts.flatMap((alert) => alert.storeIds || []))];
-      const offersByStore = new Map();
+      const offerCache = new Map();
 
-      for (const storeId of storeIds) {
+      async function loadKeywordOffers(storeId, keyword) {
+        const query = normalizeQuery(keyword);
+        const cacheKey = `${String(storeId)}\0${query}`;
+        if (offerCache.has(cacheKey)) return offerCache.get(cacheKey);
+        let result;
         try {
-          const payload = await fetchOffers({ storeIds: storeId }, env);
-          offersByStore.set(storeId, extractOffers(payload));
+          const offers = await fetchAlertQuery({ storeId, query }, env);
+          result = { ok: true, offers };
         } catch (err) {
-          offersByStore.set(storeId, []);
+          result = { ok: false, offers: [], error: err };
           if (debug) {
             subscriptionSummary.fetchErrors.push({
               storeId,
+              query,
               error: err?.message || 'unknown_error'
             });
           }
         }
+        offerCache.set(cacheKey, result);
+        return result;
       }
 
       const seen = options.force ? new Set() : new Set(record.lastSeenIds || []);
@@ -660,7 +689,15 @@ async function processSubscriptions(env, options = {}) {
       for (const alert of activeAlerts) {
         summary.alertsEvaluated += 1;
         const normalizedKeywords = normalizeAlertKeywords(alert.keywords || []);
-        const perStoreOffers = (alert.storeIds || []).flatMap((id) => offersByStore.get(id) || []);
+        const groups = [];
+        const keywords = (alert.keywords || []).map((keyword) => normalizeQuery(keyword)).filter(Boolean);
+        for (const storeId of alert.storeIds || []) {
+          for (const keyword of keywords) {
+            const result = await loadKeywordOffers(storeId, keyword);
+            groups.push(result.offers);
+          }
+        }
+        const perStoreOffers = groups.length > 0 ? mergeUniqueOffersById(...groups) : [];
         const alertDebug = {
           alertId: alert.id || 'unknown',
           name: alert.name || 'Alert',
@@ -732,8 +769,8 @@ async function processSubscriptions(env, options = {}) {
       }
 
       const updatedIds = [];
-      for (const offers of offersByStore.values()) {
-        for (const offer of offers) {
+      for (const result of offerCache.values()) {
+        for (const offer of result.offers) {
           const id = resolveOfferId(offer);
           if (id) updatedIds.push(id);
         }
