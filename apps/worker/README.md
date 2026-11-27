@@ -6,9 +6,10 @@
 3. Set secrets:
    - `wrangler secret put VAPID_PUBLIC_KEY`
    - `wrangler secret put VAPID_PRIVATE_KEY`
+   - `wrangler secret put RUN_ALERTS_SECRET`
 4. (Optional) Update store list:
    - Edit `STORES_JSON` in `wrangler.toml` with the full list of stores.
-4. Deploy:
+5. Deploy:
    - `npm install`
    - `npm run deploy`
    - Deploy script automatically sets `WORKER_VERSION_ID` to a timestamp+git-sha value.
@@ -18,8 +19,10 @@
 - `GET /api/items?languageCode=pl&size=32&storeIds=294&query=billy&allPages=1&debug=1`
 - `POST /api/subscribe`
 - `POST /api/unsubscribe`
-- `POST /api/run-alerts?force=1`
+- `POST /api/run-alerts?force=1` with header `x-run-alerts-secret: <RUN_ALERTS_SECRET>`
 - `POST /api/run-alerts?dryRun=1&debug=1`
+
+`POST /api/run-alerts?force=1` is rejected when `RUN_ALERTS_SECRET` is unset or the header does not match. The hourly cron does not use this header. Dry-run and normal checks stay open.
 
 `/api/items` debug mode (`debug=1` query or header `x-debug-search: 1`) includes:
 - `debug.requestFingerprint`

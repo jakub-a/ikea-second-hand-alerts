@@ -15,7 +15,7 @@ const text = (data, init = {}) =>
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
+  'Access-Control-Allow-Headers': 'Content-Type, x-run-alerts-secret'
 };
 
 const encoder = new TextEncoder();
@@ -813,6 +813,13 @@ export default {
   if (url.pathname === '/api/run-alerts' && request.method === 'POST') {
     const { searchParams } = new URL(request.url);
     const force = searchParams.get('force') === '1';
+    if (force) {
+      const expected = env.RUN_ALERTS_SECRET;
+      const provided = request.headers.get('x-run-alerts-secret');
+      if (!expected || provided !== expected) {
+        return json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders });
+      }
+    }
     const dryRun = searchParams.get('dryRun') === '1';
     const debug = searchParams.get('debug') === '1';
     const summary = await processSubscriptions(env, { force, dryRun, debug });

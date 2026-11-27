@@ -753,6 +753,35 @@ describe('/api/run-alerts integration', () => {
     expect(Array.isArray(data.summary.subscriptions[0].alerts[0].sampleMissReasons)).toBe(true);
   });
 
+  it('rejects a forced alert run unless the secret matches', async () => {
+    const env = createEnv();
+    const forced = (header) =>
+      new Request('https://worker.test/api/run-alerts?force=1', {
+        method: 'POST',
+        headers: header ? { 'x-run-alerts-secret': header } : {}
+      });
+
+    expect((await worker.fetch(forced(), env)).status).toBe(401);
+    expect((await worker.fetch(forced('s3cret'), env)).status).toBe(401);
+
+    env.RUN_ALERTS_SECRET = 's3cret';
+    expect((await worker.fetch(forced('nope'), env)).status).toBe(401);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ totalPages: 1, content: [] })
+      }))
+    );
+    expect((await worker.fetch(forced('s3cret'), env)).status).toBe(200);
+    const dryRun = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' }),
+      env
+    );
+    expect(dryRun.status).toBe(200);
+  });
+
   it('sends the notification as an encrypted payload with a one-day TTL', async () => {
     const subscriptionKeys = await generateSubscriptionKeys();
     const endpoint = 'https://push.example.com/sub-1';
