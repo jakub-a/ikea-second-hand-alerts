@@ -416,13 +416,23 @@ async function handleSubscribe(request, env) {
   }
 
   const key = await hashEndpoint(subscription.endpoint);
+  let existing = null;
+  const existingRaw = await env.SUBSCRIPTIONS.get(`sub:${key}`);
+  if (existingRaw) {
+    try {
+      existing = JSON.parse(existingRaw);
+    } catch (err) {
+      existing = null;
+    }
+  }
   const record = {
+    ...(existing || {}),
     endpoint: subscription.endpoint,
     subscription,
     keywords: Array.isArray(keywords) ? keywords : [],
     storeIds: Array.isArray(storeIds) ? storeIds : [storeIds],
-    alerts: Array.isArray(alerts) ? alerts : [],
-    lastSeenIds: []
+    alerts: existing && Array.isArray(existing.alerts) ? existing.alerts : (Array.isArray(alerts) ? alerts : []),
+    lastSeenIds: existing && Array.isArray(existing.lastSeenIds) ? existing.lastSeenIds : []
   };
 
   await env.SUBSCRIPTIONS.put(`sub:${key}`, JSON.stringify(record));

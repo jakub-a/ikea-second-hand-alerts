@@ -380,6 +380,52 @@ describe('/api/run-alerts integration', () => {
     expect(kv.data.has('sub:live')).toBe(true);
   });
 
+  it('keeps seen ids and alerts when the endpoint already exists', async () => {
+    const kv = createMemoryKv();
+    const env = { IKEA_API_BASE: 'https://ikea.example.test', SUBSCRIPTIONS: kv };
+    const endpoint = 'https://push.example.com/sub-1';
+    const originalAlerts = [
+      { id: 'original', name: 'Billy', keywords: ['billy'], storeIds: ['294'], active: true }
+    ];
+    const subscribe = (body) =>
+      worker.fetch(
+        new Request('https://worker.test/api/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }),
+        env
+      );
+
+    const created = await subscribe({
+      subscription: { endpoint, keys: { auth: 'a', p256dh: 'b' } },
+      keywords: ['billy'],
+      storeIds: ['294'],
+      alerts: originalAlerts
+    });
+    expect(created.status).toBe(200);
+    const key = [...kv.data.keys()][0];
+    const stored = JSON.parse(kv.data.get(key));
+    expect(stored.lastSeenIds).toEqual([]);
+    expect(stored.alerts).toEqual(originalAlerts);
+    stored.lastSeenIds = ['seen-1', 'seen-2'];
+    kv.data.set(key, JSON.stringify(stored));
+
+    const again = await subscribe({
+      subscription: { endpoint, keys: { auth: 'rotated', p256dh: 'rotated-key' } },
+      keywords: ['kallax'],
+      storeIds: ['203'],
+      alerts: [{ id: 'replacement', keywords: ['kallax'], storeIds: ['203'], active: true }]
+    });
+    expect(again.status).toBe(200);
+    const next = JSON.parse(kv.data.get(key));
+    expect(next.lastSeenIds).toEqual(['seen-1', 'seen-2']);
+    expect(next.alerts).toEqual(originalAlerts);
+    expect(next.keywords).toEqual(['kallax']);
+    expect(next.storeIds).toEqual(['203']);
+    expect(next.subscription.keys.auth).toBe('rotated');
+  });
+
   it('handles malformed offer payloads without crashing', async () => {
     const env = createEnv();
     vi.stubGlobal(
