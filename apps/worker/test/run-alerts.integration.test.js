@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import worker from '../src/index.js';
+import worker, { __testables } from '../src/index.js';
 
 function base64UrlEncode(bytes) {
   return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -35,12 +37,13 @@ function createMemoryKv(records = {}) {
   };
 }
 
-function listingSubscription(endpoint, alertId) {
+async function listingSubscription(endpoint, alertId) {
+  const subscriptionKeys = await generateSubscriptionKeys();
   return {
     endpoint,
     subscription: {
       endpoint,
-      keys: { auth: 'test-auth', p256dh: 'test-p256' }
+      keys: subscriptionKeys.keys
     },
     alerts: [
       {
@@ -59,6 +62,82 @@ async function runScheduled(env) {
   const waits = [];
   await worker.scheduled({}, env, { waitUntil: (promise) => waits.push(promise) });
   await Promise.all(waits);
+}
+
+function concatBytes(...arrays) {
+  const total = arrays.reduce((sum, array) => sum + array.length, 0);
+  const output = new Uint8Array(total);
+  let offset = 0;
+  arrays.forEach((array) => {
+    output.set(array, offset);
+    offset += array.length;
+  });
+  return output;
+}
+
+function base64UrlDecode(value) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  return new Uint8Array(Buffer.from(padded, 'base64'));
+}
+
+async function hkdf(salt, ikm, info, length) {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt, info },
+    key,
+    length * 8
+  );
+  return new Uint8Array(bits);
+}
+
+async function decryptPushBody(body, privateKey, authSecret, clientPublicKey) {
+  const bytes = body instanceof Uint8Array ? body : new Uint8Array(body);
+  const salt = bytes.slice(0, 16);
+  const idLength = bytes[20];
+  const serverPublicKey = bytes.slice(21, 21 + idLength);
+  const ciphertext = bytes.slice(21 + idLength);
+  const serverKey = await crypto.subtle.importKey(
+    'raw',
+    serverPublicKey,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+  const shared = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: serverKey }, privateKey, 256)
+  );
+  const encoder = new TextEncoder();
+  const ikm = await hkdf(
+    authSecret,
+    shared,
+    concatBytes(encoder.encode('WebPush: info\0'), clientPublicKey, serverPublicKey),
+    32
+  );
+  const contentKey = await hkdf(salt, ikm, encoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, encoder.encode('Content-Encoding: nonce\0'), 12);
+  const aesKey = await crypto.subtle.importKey('raw', contentKey, { name: 'AES-GCM' }, false, ['decrypt']);
+  const plain = new Uint8Array(
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, aesKey, ciphertext)
+  );
+  let end = plain.length - 1;
+  while (end >= 0 && plain[end] === 0) end -= 1;
+  if (plain[end] !== 2) throw new Error('Invalid push padding');
+  return JSON.parse(new TextDecoder().decode(plain.slice(0, end)));
+}
+
+async function generateSubscriptionKeys() {
+  const keyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  return {
+    keyPair,
+    publicRaw,
+    auth,
+    keys: {
+      p256dh: base64UrlEncode(publicRaw),
+      auth: base64UrlEncode(auth)
+    }
+  };
 }
 
 function createEnv(recordOverride = {}) {
@@ -298,8 +377,8 @@ describe('/api/run-alerts integration', () => {
 
   it.each([404, 410])('drops a subscription on push %s and still checks later ones', async (status) => {
     const kv = createMemoryKv({
-      'sub:dead': JSON.stringify(listingSubscription('https://push.example.com/dead', 'a-dead')),
-      'sub:live': JSON.stringify(listingSubscription('https://push.example.com/live', 'a-live'))
+      'sub:dead': JSON.stringify(await listingSubscription('https://push.example.com/dead', 'a-dead')),
+      'sub:live': JSON.stringify(await listingSubscription('https://push.example.com/live', 'a-live'))
     });
     const env = {
       IKEA_API_BASE: 'https://ikea.example.test',
@@ -339,8 +418,8 @@ describe('/api/run-alerts integration', () => {
 
   it('keeps a subscription when the push service returns another error', async () => {
     const kv = createMemoryKv({
-      'sub:flaky': JSON.stringify(listingSubscription('https://push.example.com/flaky', 'a-flaky')),
-      'sub:live': JSON.stringify(listingSubscription('https://push.example.com/live', 'a-live'))
+      'sub:flaky': JSON.stringify(await listingSubscription('https://push.example.com/flaky', 'a-flaky')),
+      'sub:live': JSON.stringify(await listingSubscription('https://push.example.com/live', 'a-live'))
     });
     const env = {
       IKEA_API_BASE: 'https://ikea.example.test',
@@ -458,7 +537,7 @@ describe('/api/run-alerts integration', () => {
       offers: [{ id: `id-${index}` }]
     }));
     const record = {
-      ...listingSubscription('https://push.example.com/sub-1', 'a-billy'),
+      ...(await listingSubscription('https://push.example.com/sub-1', 'a-billy')),
       seenIdsByAlert: { 'a-billy': ['gone-id'] }
     };
     const kv = createMemoryKv({ 'sub:abc': JSON.stringify(record) });
@@ -496,7 +575,7 @@ describe('/api/run-alerts integration', () => {
 
   it('keeps seen ids from a store whose fetch failed', async () => {
     const record = {
-      ...listingSubscription('https://push.example.com/sub-1', 'a-billy'),
+      ...(await listingSubscription('https://push.example.com/sub-1', 'a-billy')),
       alerts: [
         {
           id: 'a-billy',
@@ -616,5 +695,197 @@ describe('/api/run-alerts integration', () => {
     expect(response.status).toBe(200);
     expect(data.summary.subscriptions[0].alerts.length).toBeGreaterThan(0);
     expect(Array.isArray(data.summary.subscriptions[0].alerts[0].sampleMissReasons)).toBe(true);
+  });
+
+  it('sends the notification as an encrypted payload with a one-day TTL', async () => {
+    const subscriptionKeys = await generateSubscriptionKeys();
+    const endpoint = 'https://push.example.com/sub-1';
+    const record = {
+      endpoint,
+      subscription: { endpoint, keys: subscriptionKeys.keys },
+      alerts: [
+        { id: 'a-billy', name: 'Billy', keywords: ['billy'], storeIds: ['294'], active: true }
+      ],
+      lastSeenIds: []
+    };
+    const kv = createMemoryKv({ 'sub:abc': JSON.stringify(record) });
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    let pushInit;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        const target = new URL(url);
+        if (target.hostname === 'ikea.example.test') {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 1,
+              content: [{ id: 'g', title: 'BILLY shelf', offers: [{ id: 'new-1' }] }]
+            })
+          };
+        }
+        pushInit = init;
+        return { ok: true, status: 201, text: async () => '' };
+      })
+    );
+
+    const response = await worker.fetch(new Request('https://worker.test/api/run-alerts', { method: 'POST' }), env);
+    expect(response.status).toBe(200);
+    expect(pushInit.headers.TTL).toBe('86400');
+    expect(pushInit.headers['Content-Encoding']).toBe('aes128gcm');
+    expect(kv.data.has('notif:abc')).toBe(false);
+    const payload = await decryptPushBody(
+      pushInit.body,
+      subscriptionKeys.keyPair.privateKey,
+      subscriptionKeys.auth,
+      subscriptionKeys.publicRaw
+    );
+    expect(payload.title).toBe('BILLY shelf');
+    expect(payload.body).toBe('Billy: 1 new match(es).');
+    expect(payload.alertId).toBe('a-billy');
+    expect(payload.newCount).toBe(1);
+  });
+
+  it('encrypts the RFC 8291 example payload', async () => {
+    const receiverPublic = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
+    const senderPublic = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
+    const senderPrivate = 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw';
+    const rawPublic = base64UrlDecode(senderPublic);
+    const serverKeyPair = {
+      privateKey: await crypto.subtle.importKey(
+        'jwk',
+        {
+          kty: 'EC',
+          crv: 'P-256',
+          x: base64UrlEncode(rawPublic.slice(1, 33)),
+          y: base64UrlEncode(rawPublic.slice(33, 65)),
+          d: senderPrivate
+        },
+        { name: 'ECDH', namedCurve: 'P-256' },
+        true,
+        ['deriveBits']
+      ),
+      publicKey: await crypto.subtle.importKey(
+        'jwk',
+        {
+          kty: 'EC',
+          crv: 'P-256',
+          x: base64UrlEncode(rawPublic.slice(1, 33)),
+          y: base64UrlEncode(rawPublic.slice(33, 65))
+        },
+        { name: 'ECDH', namedCurve: 'P-256' },
+        true,
+        []
+      )
+    };
+    const body = await __testables.encryptPayload(
+      { keys: { p256dh: receiverPublic, auth: 'BTBZMqHH6r4Tts7J_aSIgg' } },
+      'When I grow up, I want to be a watermelon',
+      {
+        salt: base64UrlDecode('DGv6ra1nlYgDCS1FRnbzlw'),
+        serverKeyPair
+      }
+    );
+    const expected = base64UrlDecode(
+      'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN'
+    );
+    expect(Buffer.from(body)).toEqual(Buffer.from(expected));
+  });
+});
+
+describe('service worker push', () => {
+  function loadServiceWorker() {
+    const notifications = [];
+    const fetches = [];
+    const listeners = {};
+    const self = {
+      skipWaiting() {},
+      location: { origin: 'https://app.test' },
+      addEventListener(type, fn) {
+        listeners[type] = fn;
+      },
+      clients: {
+        claim: async () => {},
+        matchAll: async () => []
+      },
+      registration: {
+        showNotification: async (title, options) => {
+          notifications.push({ title, options });
+        },
+        pushManager: {
+          getSubscription: async () => ({ endpoint: 'https://push.example.com/sub-1' })
+        }
+      }
+    };
+    const context = vm.createContext({
+      self,
+      clients: self.clients,
+      URL,
+      console,
+      fetch: async (url) => {
+        fetches.push(String(url));
+        return { ok: true, json: async () => ({ payload: { title: 'queued' } }) };
+      },
+      caches: {
+        open: async () => ({ addAll: async () => {}, put: async () => {} }),
+        keys: async () => [],
+        delete: async () => {},
+        match: async () => undefined
+      }
+    });
+    vm.runInContext(readFileSync(new URL('../../web/public/sw.js', import.meta.url), 'utf8'), context);
+    return { listeners, notifications, fetches };
+  }
+
+  it('shows the push payload and does not read the notification queue', async () => {
+    const { listeners, notifications, fetches } = loadServiceWorker();
+    const dispatch = async (event) => {
+      let pending = Promise.resolve();
+      listeners.push({
+        ...event,
+        waitUntil(promise) {
+          pending = promise;
+        }
+      });
+      await pending;
+    };
+
+    await dispatch({
+      data: {
+        json: () => ({
+          title: 'BILLY shelf',
+          body: 'Billy: 1 new match(es).',
+          url: '/?tab=alerts&alertId=a-billy',
+          alertId: 'a-billy',
+          newCount: 1,
+          notificationId: 'n1'
+        })
+      }
+    });
+
+    expect(fetches).toEqual([]);
+    expect(notifications).toEqual([
+      {
+        title: 'BILLY shelf',
+        options: {
+          body: 'Billy: 1 new match(es).',
+          data: {
+            url: '/?tab=alerts&alertId=a-billy',
+            alertId: 'a-billy',
+            newCount: 1,
+            notificationId: 'n1'
+          }
+        }
+      }
+    ]);
+
+    fetches.length = 0;
+    await dispatch({ data: null });
+    expect(fetches).toEqual([]);
+    expect(notifications[1].title).toBe('IKEA Second-Hand Alert');
   });
 });

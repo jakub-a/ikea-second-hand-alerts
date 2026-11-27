@@ -64,19 +64,6 @@ self.addEventListener('push', (event) => {
         } catch (err) {
           payload = {};
         }
-      } else if (self.registration?.pushManager) {
-        try {
-          const sub = await self.registration.pushManager.getSubscription();
-          if (sub?.endpoint) {
-            const res = await fetch(`${API_BASE}/api/next-notification?endpoint=${encodeURIComponent(sub.endpoint)}`);
-            if (res.ok) {
-              const data = await res.json();
-              payload = data?.payload || {};
-            }
-          }
-        } catch (err) {
-          payload = {};
-        }
       }
 
       const title = payload.title || 'IKEA Second-Hand Alert';

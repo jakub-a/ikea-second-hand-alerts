@@ -37,5 +37,5 @@
   - `sampleMissReasons`
 
 ## Notes
-- The push implementation uses `@cloudflare/web-push` (install via npm).
+- Push payloads are encrypted in this worker with Web Crypto (`aes128gcm`). There is no `@cloudflare/web-push` dependency.
 - The cron runs hourly (UTC) and checks subscriptions.

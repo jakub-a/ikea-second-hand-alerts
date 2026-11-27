@@ -64,10 +64,6 @@ function base64UrlDecode(str) {
   return bytes;
 }
 
-function uint16be(value) {
-  return new Uint8Array([(value >> 8) & 0xff, value & 0xff]);
-}
-
 function concatBytes(...arrays) {
   const total = arrays.reduce((sum, arr) => sum + arr.length, 0);
   const output = new Uint8Array(total);
@@ -94,11 +90,10 @@ async function hkdf(salt, ikm, info, length) {
   return new Uint8Array(bits);
 }
 
-async function encryptPayload(subscription, payload, vapidPublicKey) {
+async function encryptPayload(subscription, payload, options = {}) {
   const clientPublicKey = base64UrlDecode(subscription.keys.p256dh);
   const authSecret = base64UrlDecode(subscription.keys.auth);
-
-  const serverKeyPair = await crypto.subtle.generateKey(
+  const serverKeyPair = options.serverKeyPair || await crypto.subtle.generateKey(
     { name: 'ECDH', namedCurve: 'P-256' },
     true,
     ['deriveBits']
@@ -112,7 +107,6 @@ async function encryptPayload(subscription, payload, vapidPublicKey) {
     false,
     []
   );
-
   const sharedSecret = new Uint8Array(
     await crypto.subtle.deriveBits(
       { name: 'ECDH', public: clientPublicKeyCrypto },
@@ -120,47 +114,28 @@ async function encryptPayload(subscription, payload, vapidPublicKey) {
       256
     )
   );
-
-  const info = concatBytes(
-    encoder.encode('WebPush: info\0'),
-    clientPublicKey,
-    serverPublicKeyRaw
+  const ikm = await hkdf(
+    authSecret,
+    sharedSecret,
+    concatBytes(encoder.encode('WebPush: info\0'), clientPublicKey, serverPublicKeyRaw),
+    32
   );
-
-  const prk = await hkdf(authSecret, sharedSecret, info, 32);
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-
-  const context = concatBytes(
-    encoder.encode('P-256'),
-    new Uint8Array([0x00]),
-    uint16be(clientPublicKey.length),
-    clientPublicKey,
-    uint16be(serverPublicKeyRaw.length),
-    serverPublicKeyRaw
-  );
-
-  const cekInfo = concatBytes(encoder.encode('Content-Encoding: aes128gcm\0'), context);
-  const nonceInfo = concatBytes(encoder.encode('Content-Encoding: nonce\0'), context);
-
-  const contentEncryptionKey = await hkdf(salt, prk, cekInfo, 16);
-  const nonce = await hkdf(salt, prk, nonceInfo, 12);
-
+  const salt = options.salt || crypto.getRandomValues(new Uint8Array(16));
+  const contentEncryptionKey = await hkdf(salt, ikm, encoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, encoder.encode('Content-Encoding: nonce\0'), 12);
   const cek = await crypto.subtle.importKey('raw', contentEncryptionKey, { name: 'AES-GCM' }, false, ['encrypt']);
-
-  const payloadBytes = encoder.encode(payload);
-  const pad = new Uint8Array([0x00, 0x00]);
-  const plaintext = concatBytes(pad, payloadBytes);
-
+  const plaintext = concatBytes(encoder.encode(payload), new Uint8Array([2]));
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cek, plaintext)
   );
-
-  return {
-    ciphertext,
+  const recordSize = 4096;
+  return concatBytes(
     salt,
-    serverPublicKey: serverPublicKeyRaw,
-    vapidPublicKey
-  };
+    new Uint8Array([(recordSize >> 24) & 0xff, (recordSize >> 16) & 0xff, (recordSize >> 8) & 0xff, recordSize & 0xff]),
+    new Uint8Array([serverPublicKeyRaw.length]),
+    serverPublicKeyRaw,
+    ciphertext
+  );
 }
 
 async function createVapidJwt(audience, publicKey, privateKey) {
@@ -466,35 +441,10 @@ async function handleTestNotification(request, env) {
     newCount: 0
   };
 
-  await enqueueNotification(env, key, payload);
   const record = JSON.parse(raw);
-  const result = await sendPush(record.subscription, null, env);
+  const result = await sendPush(record.subscription, payload, env);
 
   return json({ ok: true, status: result.status }, { headers: corsHeaders });
-}
-
-async function handleNextNotification(request, env) {
-  const { searchParams } = new URL(request.url);
-  const endpoint = searchParams.get('endpoint');
-  if (!endpoint) return json({ error: 'Missing endpoint' }, { status: 400, headers: corsHeaders });
-
-  const key = await hashEndpoint(endpoint);
-  const raw = await env.SUBSCRIPTIONS.get(`notif:${key}`);
-  if (!raw) return json({ ok: false }, { status: 404, headers: corsHeaders });
-
-  const parsed = JSON.parse(raw);
-  const queue = Array.isArray(parsed?.queue) ? parsed.queue : [parsed];
-  if (queue.length === 0) {
-    await env.SUBSCRIPTIONS.delete(`notif:${key}`);
-    return json({ ok: false }, { status: 404, headers: corsHeaders });
-  }
-  const payload = queue.shift();
-  if (queue.length === 0) {
-    await env.SUBSCRIPTIONS.delete(`notif:${key}`);
-  } else {
-    await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue }), { expirationTtl: 300 });
-  }
-  return json({ ok: true, payload }, { headers: corsHeaders });
 }
 
 async function handleAlerts(request, env) {
@@ -518,6 +468,9 @@ async function handleTestAlert(request, env) {
   if (!endpoint || !alert) return json({ error: 'Missing endpoint or alert' }, { status: 400, headers: corsHeaders });
 
   const key = await hashEndpoint(endpoint);
+  const raw = await env.SUBSCRIPTIONS.get(`sub:${key}`);
+  if (!raw) return json({ error: 'Subscription not found' }, { status: 404, headers: corsHeaders });
+  const record = JSON.parse(raw);
   const alertId = alert.id || null;
   const alertKeywords = Array.isArray(alert.keywords) ? alert.keywords : [];
   const alertStores = Array.isArray(alert.storeIds) ? alert.storeIds : [];
@@ -540,8 +493,7 @@ async function handleTestAlert(request, env) {
     notificationId
   };
 
-  await enqueueNotification(env, key, payload);
-  const result = await sendPush({ endpoint }, null, env);
+  const result = await sendPush(record.subscription, payload, env);
   return json({ ok: true, status: result.status }, { headers: corsHeaders });
 }
 
@@ -551,25 +503,14 @@ async function sendPush(subscription, payload, env) {
 
   const audience = new URL(endpoint).origin;
   const jwt = await createVapidJwt(audience, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
-  let headers = {
-    TTL: '60',
+  const body = await encryptPayload(subscription, JSON.stringify(payload));
+  const headers = {
+    TTL: '86400',
     Authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
-    'Crypto-Key': `p256ecdsa=${env.VAPID_PUBLIC_KEY}`
+    'Crypto-Key': `p256ecdsa=${env.VAPID_PUBLIC_KEY}`,
+    'Content-Encoding': 'aes128gcm',
+    'Content-Type': 'application/octet-stream'
   };
-  let body;
-
-  if (payload) {
-    const payloadJson = JSON.stringify(payload);
-    const encrypted = await encryptPayload(subscription, payloadJson, env.VAPID_PUBLIC_KEY);
-    headers = {
-      ...headers,
-      'Crypto-Key': `dh=${base64UrlEncode(encrypted.serverPublicKey)}; p256ecdsa=${env.VAPID_PUBLIC_KEY}`,
-      Encryption: `salt=${base64UrlEncode(encrypted.salt)}; rs=4096`,
-      'Content-Encoding': 'aes128gcm',
-      'Content-Type': 'application/octet-stream'
-    };
-    body = encrypted.ciphertext;
-  }
 
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -585,27 +526,6 @@ async function sendPush(subscription, payload, env) {
   }
 
   return { status: res.status };
-}
-
-async function enqueueNotification(env, key, payload) {
-  const existing = await env.SUBSCRIPTIONS.get(`notif:${key}`);
-  if (!existing) {
-    await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue: [payload] }), { expirationTtl: 300 });
-    return;
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(existing);
-  } catch (err) {
-    parsed = null;
-  }
-  const queue = Array.isArray(parsed?.queue)
-    ? parsed.queue
-    : parsed
-      ? [parsed]
-      : [];
-  queue.push(payload);
-  await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue }), { expirationTtl: 300 });
 }
 
 function resolveOfferIds(offer) {
@@ -798,9 +718,8 @@ async function processSubscriptions(env, options = {}) {
         };
         if (!dryRun) {
           try {
-            await enqueueNotification(env, endpointKey, payload);
+            await sendPush(record.subscription, payload, env);
             summary.notificationsQueued += 1;
-            await sendPush(record.subscription, null, env);
             summary.notificationsSent += 1;
           } catch (err) {
             console.error(`[push] ${endpointKey}: ${err?.message || err}`);
@@ -834,7 +753,8 @@ export const __testables = {
   normalizeForMatch,
   normalizeAlertKeywords,
   matchKeyword,
-  resolveOfferId
+  resolveOfferId,
+  encryptPayload
 };
 
 export default {
@@ -870,10 +790,6 @@ export default {
 
     if (url.pathname === '/api/meta' && request.method === 'GET') {
       return json({ versionId: env.WORKER_VERSION_ID || 'unknown' }, { headers: corsHeaders });
-    }
-
-    if (url.pathname === '/api/next-notification' && request.method === 'GET') {
-      return handleNextNotification(request, env);
     }
 
     if (url.pathname === '/api/test-alert' && request.method === 'POST') {
