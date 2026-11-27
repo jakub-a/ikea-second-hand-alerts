@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
+import { __testables } from '../../worker/src/index.js';
 import { Agentation } from 'agentation';
 import {
   Armchair,
@@ -16,6 +17,8 @@ import {
   Store,
   Tag
 } from 'lucide-react';
+
+const normalizeForMatch = __testables.normalizeForMatch;
 
 const DEFAULT_STORE_ID = '294'; // Wroclaw (from captured request)
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || 'dev';
@@ -504,8 +507,8 @@ export default function App() {
   const filteredOffers = useMemo(() => {
     if (keywords.length === 0) return offers;
     return offers.filter((offer) => {
-      const text = `${offer.title} ${offer.description}`.toLowerCase();
-      return keywords.some((keyword) => text.includes(keyword.toLowerCase()));
+      const text = normalizeForMatch(`${offer.title} ${offer.description}`);
+      return keywords.some((keyword) => text.includes(normalizeForMatch(keyword)));
     });
   }, [offers, keywords]);
 
