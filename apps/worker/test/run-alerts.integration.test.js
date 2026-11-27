@@ -630,6 +630,62 @@ describe('/api/run-alerts integration', () => {
     expect(alert.offersSuppressedBySeen).toBe(2);
   });
 
+  it('keeps seen ids from pages that failed to load', async () => {
+    const record = {
+      ...(await listingSubscription('https://push.example.com/sub-1', 'a-billy')),
+      seenIdsByAlert: { 'a-billy': ['later-page', 'page-0'] }
+    };
+    const kv = createMemoryKv({ 'sub:abc': JSON.stringify(record) });
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    let failLaterPage = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const target = new URL(url);
+        if (target.hostname !== 'ikea.example.test') {
+          return { ok: true, status: 201, text: async () => '' };
+        }
+        if (!failLaterPage) {
+          return {
+            ok: true,
+            json: async () => ({
+              totalPages: 1,
+              content: [
+                { id: 'g0', title: 'BILLY shelf', offers: [{ id: 'page-0' }] },
+                { id: 'g1', title: 'BILLY shelf', offers: [{ id: 'later-page' }] }
+              ]
+            })
+          };
+        }
+        const page = target.searchParams.get('page');
+        if (page === '1') return { ok: false, status: 503, text: async () => 'down' };
+        return {
+          ok: true,
+          json: async () => ({
+            totalPages: 2,
+            content: [{ id: 'g0', title: 'BILLY shelf', offers: [{ id: 'page-0' }] }]
+          })
+        };
+      })
+    );
+
+    const failedPage = await worker.fetch(new Request('https://worker.test/api/run-alerts', { method: 'POST' }), env);
+    expect(failedPage.status).toBe(200);
+    failLaterPage = false;
+    const recovered = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?dryRun=1&debug=1', { method: 'POST' }),
+      env
+    );
+    const data = await recovered.json();
+    const alert = data.summary.subscriptions[0].alerts.find((item) => item.alertId === 'a-billy');
+    expect(alert.offersFresh).toBe(0);
+    expect(alert.offersSuppressedBySeen).toBe(2);
+  });
+
   it('keeps seen ids and alerts when the endpoint already exists', async () => {
     const kv = createMemoryKv();
     const env = { IKEA_API_BASE: 'https://ikea.example.test', SUBSCRIPTIONS: kv };

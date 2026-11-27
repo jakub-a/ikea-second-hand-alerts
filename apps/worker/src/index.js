@@ -267,12 +267,20 @@ async function fetchOffers({ storeIds, languageCode, size, query }, env, { allPa
     content: Array.isArray(first.content) ? [...first.content] : []
   };
 
+  let incomplete = false;
   for (let page = 1; page < totalPages; page += 1) {
-    const next = await fetchOffersPage({ storeId: storeIds, languageCode, size, page: String(page), query }, env);
-    if (Array.isArray(next?.content)) merged.content.push(...next.content);
+    try {
+      const next = await fetchOffersPage({ storeId: storeIds, languageCode, size, page: String(page), query }, env);
+      if (Array.isArray(next?.content)) merged.content.push(...next.content);
+    } catch (err) {
+      console.error(`[fetchOffers] page ${page} failed: ${err?.message || err}`);
+      incomplete = true;
+      break;
+    }
   }
 
   merged.numberOfElements = merged.content.length;
+  if (incomplete) merged.incomplete = true;
   return merged;
 }
 
@@ -287,6 +295,7 @@ async function fetchAlertQuery({ storeId, query }, env) {
     env,
     { allPages: true }
   );
+  let incomplete = payload?.incomplete === true;
   let offers = extractOffers(payload);
   if (offers.length === 0 && queryVariants.length > 1) {
     const fallbackPayloads = await Promise.all(
@@ -294,9 +303,10 @@ async function fetchAlertQuery({ storeId, query }, env) {
         fetchOffers({ storeIds: String(storeId), query: variant }, env, { allPages: true })
       )
     );
+    incomplete = incomplete || fallbackPayloads.some((item) => item?.incomplete === true);
     offers = mergeUniqueOffersById(offers, ...fallbackPayloads.map((item) => extractOffers(item)));
   }
-  return offers;
+  return { offers, incomplete };
 }
 
 function extractOffers(payload) {
@@ -333,6 +343,7 @@ async function handleItems(request, env) {
     env,
     { allPages }
   );
+  if (payload) delete payload.incomplete;
 
   const rawOffers = extractOffers(payload);
   let finalOffers = rawOffers;
@@ -344,7 +355,10 @@ async function handleItems(request, env) {
         fetchOffers({ storeIds, languageCode, size, query: variant }, env, { allPages })
       )
     );
-    const fallbackOffers = fallbackPayloads.flatMap((item) => extractOffers(item));
+    const fallbackOffers = fallbackPayloads.flatMap((item) => {
+      if (item) delete item.incomplete;
+      return extractOffers(item);
+    });
     finalOffers = mergeUniqueOffersById(rawOffers, fallbackOffers);
   }
 
@@ -610,8 +624,8 @@ async function processSubscriptions(env, options = {}) {
         if (offerCache.has(cacheKey)) return offerCache.get(cacheKey);
         let result;
         try {
-          const offers = await fetchAlertQuery({ storeId, query }, env);
-          result = { ok: true, offers };
+          const fetched = await fetchAlertQuery({ storeId, query }, env);
+          result = { ok: !fetched.incomplete, offers: fetched.offers };
         } catch (err) {
           result = { ok: false, offers: [], error: err };
           if (debug) {
