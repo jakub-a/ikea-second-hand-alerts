@@ -73,6 +73,35 @@ describe('/api/items integration', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('returns pages already fetched when a later page fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const page = new URL(url).searchParams.get('page');
+        if (page === '0') {
+          return {
+            ok: true,
+            json: async () => ({ totalPages: 3, content: [{ id: 'page-0' }] })
+          };
+        }
+        if (page === '1') {
+          return { ok: false, status: 503, text: async () => 'down' };
+        }
+        throw new Error(`unexpected page ${page}`);
+      })
+    );
+
+    const request = new Request('https://worker.test/api/items?storeIds=294&query=billy&allPages=1');
+    const response = await worker.fetch(request, env);
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.content.map((item) => item.id)).toEqual(['page-0']);
+    expect(data.incomplete).toBeUndefined();
+    expect(errorSpy.mock.calls.flat().join(' ')).toContain('503');
+  });
+
   it('returns 400 when storeIds is missing', async () => {
     const request = new Request('https://worker.test/api/items?query=billy');
     const response = await worker.fetch(request, env);

@@ -15,7 +15,7 @@ const text = (data, init = {}) =>
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
+  'Access-Control-Allow-Headers': 'Content-Type, x-run-alerts-secret'
 };
 
 const encoder = new TextEncoder();
@@ -64,10 +64,6 @@ function base64UrlDecode(str) {
   return bytes;
 }
 
-function uint16be(value) {
-  return new Uint8Array([(value >> 8) & 0xff, value & 0xff]);
-}
-
 function concatBytes(...arrays) {
   const total = arrays.reduce((sum, arr) => sum + arr.length, 0);
   const output = new Uint8Array(total);
@@ -94,11 +90,10 @@ async function hkdf(salt, ikm, info, length) {
   return new Uint8Array(bits);
 }
 
-async function encryptPayload(subscription, payload, vapidPublicKey) {
+async function encryptPayload(subscription, payload, options = {}) {
   const clientPublicKey = base64UrlDecode(subscription.keys.p256dh);
   const authSecret = base64UrlDecode(subscription.keys.auth);
-
-  const serverKeyPair = await crypto.subtle.generateKey(
+  const serverKeyPair = options.serverKeyPair || await crypto.subtle.generateKey(
     { name: 'ECDH', namedCurve: 'P-256' },
     true,
     ['deriveBits']
@@ -112,7 +107,6 @@ async function encryptPayload(subscription, payload, vapidPublicKey) {
     false,
     []
   );
-
   const sharedSecret = new Uint8Array(
     await crypto.subtle.deriveBits(
       { name: 'ECDH', public: clientPublicKeyCrypto },
@@ -120,47 +114,28 @@ async function encryptPayload(subscription, payload, vapidPublicKey) {
       256
     )
   );
-
-  const info = concatBytes(
-    encoder.encode('WebPush: info\0'),
-    clientPublicKey,
-    serverPublicKeyRaw
+  const ikm = await hkdf(
+    authSecret,
+    sharedSecret,
+    concatBytes(encoder.encode('WebPush: info\0'), clientPublicKey, serverPublicKeyRaw),
+    32
   );
-
-  const prk = await hkdf(authSecret, sharedSecret, info, 32);
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-
-  const context = concatBytes(
-    encoder.encode('P-256'),
-    new Uint8Array([0x00]),
-    uint16be(clientPublicKey.length),
-    clientPublicKey,
-    uint16be(serverPublicKeyRaw.length),
-    serverPublicKeyRaw
-  );
-
-  const cekInfo = concatBytes(encoder.encode('Content-Encoding: aes128gcm\0'), context);
-  const nonceInfo = concatBytes(encoder.encode('Content-Encoding: nonce\0'), context);
-
-  const contentEncryptionKey = await hkdf(salt, prk, cekInfo, 16);
-  const nonce = await hkdf(salt, prk, nonceInfo, 12);
-
+  const salt = options.salt || crypto.getRandomValues(new Uint8Array(16));
+  const contentEncryptionKey = await hkdf(salt, ikm, encoder.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, encoder.encode('Content-Encoding: nonce\0'), 12);
   const cek = await crypto.subtle.importKey('raw', contentEncryptionKey, { name: 'AES-GCM' }, false, ['encrypt']);
-
-  const payloadBytes = encoder.encode(payload);
-  const pad = new Uint8Array([0x00, 0x00]);
-  const plaintext = concatBytes(pad, payloadBytes);
-
+  const plaintext = concatBytes(encoder.encode(payload), new Uint8Array([2]));
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cek, plaintext)
   );
-
-  return {
-    ciphertext,
+  const recordSize = 4096;
+  return concatBytes(
     salt,
-    serverPublicKey: serverPublicKeyRaw,
-    vapidPublicKey
-  };
+    new Uint8Array([(recordSize >> 24) & 0xff, (recordSize >> 16) & 0xff, (recordSize >> 8) & 0xff, recordSize & 0xff]),
+    new Uint8Array([serverPublicKeyRaw.length]),
+    serverPublicKeyRaw,
+    ciphertext
+  );
 }
 
 async function createVapidJwt(audience, publicKey, privateKey) {
@@ -292,13 +267,46 @@ async function fetchOffers({ storeIds, languageCode, size, query }, env, { allPa
     content: Array.isArray(first.content) ? [...first.content] : []
   };
 
+  let incomplete = false;
   for (let page = 1; page < totalPages; page += 1) {
-    const next = await fetchOffersPage({ storeId: storeIds, languageCode, size, page: String(page), query }, env);
-    if (Array.isArray(next?.content)) merged.content.push(...next.content);
+    try {
+      const next = await fetchOffersPage({ storeId: storeIds, languageCode, size, page: String(page), query }, env);
+      if (Array.isArray(next?.content)) merged.content.push(...next.content);
+    } catch (err) {
+      console.error(`[fetchOffers] page ${page} failed: ${err?.message || err}`);
+      incomplete = true;
+      break;
+    }
   }
 
   merged.numberOfElements = merged.content.length;
+  if (incomplete) merged.incomplete = true;
   return merged;
+}
+
+async function fetchAlertQuery({ storeId, query }, env) {
+  const normalizedQuery = normalizeQuery(query);
+  if (!normalizedQuery) return [];
+
+  const queryVariants = buildQueryVariants(normalizedQuery);
+  const primaryQuery = queryVariants[0] || undefined;
+  const payload = await fetchOffers(
+    { storeIds: String(storeId), query: primaryQuery },
+    env,
+    { allPages: true }
+  );
+  let incomplete = payload?.incomplete === true;
+  let offers = extractOffers(payload);
+  if (offers.length === 0 && queryVariants.length > 1) {
+    const fallbackPayloads = await Promise.all(
+      queryVariants.slice(1).map((variant) =>
+        fetchOffers({ storeIds: String(storeId), query: variant }, env, { allPages: true })
+      )
+    );
+    incomplete = incomplete || fallbackPayloads.some((item) => item?.incomplete === true);
+    offers = mergeUniqueOffersById(offers, ...fallbackPayloads.map((item) => extractOffers(item)));
+  }
+  return { offers, incomplete };
 }
 
 function extractOffers(payload) {
@@ -335,6 +343,7 @@ async function handleItems(request, env) {
     env,
     { allPages }
   );
+  if (payload) delete payload.incomplete;
 
   const rawOffers = extractOffers(payload);
   let finalOffers = rawOffers;
@@ -346,7 +355,10 @@ async function handleItems(request, env) {
         fetchOffers({ storeIds, languageCode, size, query: variant }, env, { allPages })
       )
     );
-    const fallbackOffers = fallbackPayloads.flatMap((item) => extractOffers(item));
+    const fallbackOffers = fallbackPayloads.flatMap((item) => {
+      if (item) delete item.incomplete;
+      return extractOffers(item);
+    });
     finalOffers = mergeUniqueOffersById(rawOffers, fallbackOffers);
   }
 
@@ -393,13 +405,23 @@ async function handleSubscribe(request, env) {
   }
 
   const key = await hashEndpoint(subscription.endpoint);
+  let existing = null;
+  const existingRaw = await env.SUBSCRIPTIONS.get(`sub:${key}`);
+  if (existingRaw) {
+    try {
+      existing = JSON.parse(existingRaw);
+    } catch (err) {
+      existing = null;
+    }
+  }
   const record = {
+    ...(existing || {}),
     endpoint: subscription.endpoint,
     subscription,
     keywords: Array.isArray(keywords) ? keywords : [],
     storeIds: Array.isArray(storeIds) ? storeIds : [storeIds],
-    alerts: Array.isArray(alerts) ? alerts : [],
-    lastSeenIds: []
+    alerts: existing && Array.isArray(existing.alerts) ? existing.alerts : (Array.isArray(alerts) ? alerts : []),
+    lastSeenIds: existing && Array.isArray(existing.lastSeenIds) ? existing.lastSeenIds : []
   };
 
   await env.SUBSCRIPTIONS.put(`sub:${key}`, JSON.stringify(record));
@@ -433,35 +455,10 @@ async function handleTestNotification(request, env) {
     newCount: 0
   };
 
-  await enqueueNotification(env, key, payload);
   const record = JSON.parse(raw);
-  const result = await sendPush(record.subscription, null, env);
+  const result = await sendPush(record.subscription, payload, env);
 
   return json({ ok: true, status: result.status }, { headers: corsHeaders });
-}
-
-async function handleNextNotification(request, env) {
-  const { searchParams } = new URL(request.url);
-  const endpoint = searchParams.get('endpoint');
-  if (!endpoint) return json({ error: 'Missing endpoint' }, { status: 400, headers: corsHeaders });
-
-  const key = await hashEndpoint(endpoint);
-  const raw = await env.SUBSCRIPTIONS.get(`notif:${key}`);
-  if (!raw) return json({ ok: false }, { status: 404, headers: corsHeaders });
-
-  const parsed = JSON.parse(raw);
-  const queue = Array.isArray(parsed?.queue) ? parsed.queue : [parsed];
-  if (queue.length === 0) {
-    await env.SUBSCRIPTIONS.delete(`notif:${key}`);
-    return json({ ok: false }, { status: 404, headers: corsHeaders });
-  }
-  const payload = queue.shift();
-  if (queue.length === 0) {
-    await env.SUBSCRIPTIONS.delete(`notif:${key}`);
-  } else {
-    await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue }), { expirationTtl: 300 });
-  }
-  return json({ ok: true, payload }, { headers: corsHeaders });
 }
 
 async function handleAlerts(request, env) {
@@ -485,6 +482,9 @@ async function handleTestAlert(request, env) {
   if (!endpoint || !alert) return json({ error: 'Missing endpoint or alert' }, { status: 400, headers: corsHeaders });
 
   const key = await hashEndpoint(endpoint);
+  const raw = await env.SUBSCRIPTIONS.get(`sub:${key}`);
+  if (!raw) return json({ error: 'Subscription not found' }, { status: 404, headers: corsHeaders });
+  const record = JSON.parse(raw);
   const alertId = alert.id || null;
   const alertKeywords = Array.isArray(alert.keywords) ? alert.keywords : [];
   const alertStores = Array.isArray(alert.storeIds) ? alert.storeIds : [];
@@ -507,8 +507,7 @@ async function handleTestAlert(request, env) {
     notificationId
   };
 
-  await enqueueNotification(env, key, payload);
-  const result = await sendPush({ endpoint }, null, env);
+  const result = await sendPush(record.subscription, payload, env);
   return json({ ok: true, status: result.status }, { headers: corsHeaders });
 }
 
@@ -518,25 +517,14 @@ async function sendPush(subscription, payload, env) {
 
   const audience = new URL(endpoint).origin;
   const jwt = await createVapidJwt(audience, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
-  let headers = {
-    TTL: '60',
+  const body = await encryptPayload(subscription, JSON.stringify(payload));
+  const headers = {
+    TTL: '86400',
     Authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
-    'Crypto-Key': `p256ecdsa=${env.VAPID_PUBLIC_KEY}`
+    'Crypto-Key': `p256ecdsa=${env.VAPID_PUBLIC_KEY}`,
+    'Content-Encoding': 'aes128gcm',
+    'Content-Type': 'application/octet-stream'
   };
-  let body;
-
-  if (payload) {
-    const payloadJson = JSON.stringify(payload);
-    const encrypted = await encryptPayload(subscription, payloadJson, env.VAPID_PUBLIC_KEY);
-    headers = {
-      ...headers,
-      'Crypto-Key': `dh=${base64UrlEncode(encrypted.serverPublicKey)}; p256ecdsa=${env.VAPID_PUBLIC_KEY}`,
-      Encryption: `salt=${base64UrlEncode(encrypted.salt)}; rs=4096`,
-      'Content-Encoding': 'aes128gcm',
-      'Content-Type': 'application/octet-stream'
-    };
-    body = encrypted.ciphertext;
-  }
 
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -546,43 +534,34 @@ async function sendPush(subscription, payload, env) {
 
   if (!res.ok) {
     const textBody = await res.text();
-    throw new Error(`Push failed: ${res.status} ${textBody}`);
+    const error = new Error(`Push failed: ${res.status} ${textBody}`);
+    error.status = res.status;
+    throw error;
   }
 
   return { status: res.status };
 }
 
-async function enqueueNotification(env, key, payload) {
-  const existing = await env.SUBSCRIPTIONS.get(`notif:${key}`);
-  if (!existing) {
-    await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue: [payload] }), { expirationTtl: 300 });
-    return;
+function resolveOfferIds(offer) {
+  if (Array.isArray(offer?.offers)) {
+    const childIds = [];
+    for (const child of offer.offers) {
+      const id = child?.id || child?.offerUuid;
+      if (id) childIds.push(id);
+    }
+    if (childIds.length > 0) return childIds;
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(existing);
-  } catch (err) {
-    parsed = null;
-  }
-  const queue = Array.isArray(parsed?.queue)
-    ? parsed.queue
-    : parsed
-      ? [parsed]
-      : [];
-  queue.push(payload);
-  await env.SUBSCRIPTIONS.put(`notif:${key}`, JSON.stringify({ queue }), { expirationTtl: 300 });
-}
-
-function resolveOfferId(offer) {
-  return (
-    offer?.offers?.[0]?.id ||
-    offer?.offers?.[0]?.offerUuid ||
+  const fallback =
     offer?.id ||
     offer?.offerId ||
     offer?.articleNumbers?.[0] ||
     offer?.articleNumber ||
-    null
-  );
+    null;
+  return fallback ? [fallback] : [];
+}
+
+function resolveOfferId(offer) {
+  return resolveOfferIds(offer)[0] || null;
 }
 
 function pushMissSample(samples, reason, offer) {
@@ -637,30 +616,58 @@ async function processSubscriptions(env, options = {}) {
 
       const activeAlerts = alerts.filter((alert) => alert.active);
       subscriptionSummary.activeAlerts = activeAlerts.length;
-      const storeIds = [...new Set(activeAlerts.flatMap((alert) => alert.storeIds || []))];
-      const offersByStore = new Map();
+      const offerCache = new Map();
 
-      for (const storeId of storeIds) {
+      async function loadKeywordOffers(storeId, keyword) {
+        const query = normalizeQuery(keyword);
+        const cacheKey = `${String(storeId)}\0${query}`;
+        if (offerCache.has(cacheKey)) return offerCache.get(cacheKey);
+        let result;
         try {
-          const payload = await fetchOffers({ storeIds: storeId }, env);
-          offersByStore.set(storeId, extractOffers(payload));
+          const fetched = await fetchAlertQuery({ storeId, query }, env);
+          result = { ok: !fetched.incomplete, offers: fetched.offers };
         } catch (err) {
-          offersByStore.set(storeId, []);
+          result = { ok: false, offers: [], error: err };
           if (debug) {
             subscriptionSummary.fetchErrors.push({
               storeId,
+              query,
               error: err?.message || 'unknown_error'
             });
           }
         }
+        offerCache.set(cacheKey, result);
+        return result;
       }
 
-      const seen = options.force ? new Set() : new Set(record.lastSeenIds || []);
       const endpointKey = key.name.replace('sub:', '');
+      let subscriptionRemoved = false;
+      const seenIdsByAlert = { ...(record.seenIdsByAlert || {}) };
       for (const alert of activeAlerts) {
         summary.alertsEvaluated += 1;
+        const alertId = alert.id || 'legacy';
+        const storedIds = Array.isArray(seenIdsByAlert[alertId])
+          ? seenIdsByAlert[alertId]
+          : (record.lastSeenIds || []);
+        const seen = options.force ? new Set() : new Set(storedIds);
         const normalizedKeywords = normalizeAlertKeywords(alert.keywords || []);
-        const perStoreOffers = (alert.storeIds || []).flatMap((id) => offersByStore.get(id) || []);
+        const groups = [];
+        const keywords = (alert.keywords || []).map((keyword) => normalizeQuery(keyword)).filter(Boolean);
+        let alertFetchFailed = false;
+        for (const storeId of alert.storeIds || []) {
+          for (const keyword of keywords) {
+            const result = await loadKeywordOffers(storeId, keyword);
+            if (!result.ok) alertFetchFailed = true;
+            groups.push(result.offers);
+          }
+        }
+        const perStoreOffers = groups.length > 0 ? mergeUniqueOffersById(...groups) : [];
+        if (!dryRun && keywords.length > 0 && (alert.storeIds || []).length > 0) {
+          const currentIds = perStoreOffers.flatMap((offer) => resolveOfferIds(offer));
+          seenIdsByAlert[alertId] = alertFetchFailed
+            ? [...new Set([...storedIds, ...currentIds])]
+            : [...new Set(currentIds)];
+        }
         const alertDebug = {
           alertId: alert.id || 'unknown',
           name: alert.name || 'Alert',
@@ -684,13 +691,13 @@ async function processSubscriptions(env, options = {}) {
 
         const fresh = [];
         for (const offer of matches) {
-          const id = resolveOfferId(offer);
-          if (!id) {
+          const ids = resolveOfferIds(offer);
+          if (ids.length === 0) {
             alertDebug.offersMissingId += 1;
             pushMissSample(alertDebug.sampleMissReasons, 'missing_offer_id', offer);
             continue;
           }
-          if (seen.has(id)) {
+          if (ids.every((id) => seen.has(id))) {
             alertDebug.offersSuppressedBySeen += 1;
             pushMissSample(alertDebug.sampleMissReasons, 'seen_offer', offer);
             continue;
@@ -724,23 +731,24 @@ async function processSubscriptions(env, options = {}) {
           notificationId
         };
         if (!dryRun) {
-          await enqueueNotification(env, endpointKey, payload);
-          summary.notificationsQueued += 1;
-          await sendPush(record.subscription, null, env);
-          summary.notificationsSent += 1;
+          try {
+            await sendPush(record.subscription, payload, env);
+            summary.notificationsQueued += 1;
+            summary.notificationsSent += 1;
+          } catch (err) {
+            console.error(`[push] ${endpointKey}: ${err?.message || err}`);
+            if (err?.status === 404 || err?.status === 410) {
+              await env.SUBSCRIPTIONS.delete(key.name);
+              await env.SUBSCRIPTIONS.delete(`notif:${endpointKey}`);
+              subscriptionRemoved = true;
+              break;
+            }
+          }
         }
       }
 
-      const updatedIds = [];
-      for (const offers of offersByStore.values()) {
-        for (const offer of offers) {
-          const id = resolveOfferId(offer);
-          if (id) updatedIds.push(id);
-        }
-      }
-
-      if (!dryRun) {
-        record.lastSeenIds = updatedIds.slice(0, 200);
+      if (!dryRun && !subscriptionRemoved) {
+        record.seenIdsByAlert = seenIdsByAlert;
         await env.SUBSCRIPTIONS.put(key.name, JSON.stringify(record));
       }
       summary.subscriptionsProcessed += 1;
@@ -759,7 +767,8 @@ export const __testables = {
   normalizeForMatch,
   normalizeAlertKeywords,
   matchKeyword,
-  resolveOfferId
+  resolveOfferId,
+  encryptPayload
 };
 
 export default {
@@ -797,10 +806,6 @@ export default {
       return json({ versionId: env.WORKER_VERSION_ID || 'unknown' }, { headers: corsHeaders });
     }
 
-    if (url.pathname === '/api/next-notification' && request.method === 'GET') {
-      return handleNextNotification(request, env);
-    }
-
     if (url.pathname === '/api/test-alert' && request.method === 'POST') {
       return handleTestAlert(request, env);
     }
@@ -808,6 +813,13 @@ export default {
   if (url.pathname === '/api/run-alerts' && request.method === 'POST') {
     const { searchParams } = new URL(request.url);
     const force = searchParams.get('force') === '1';
+    if (force) {
+      const expected = env.RUN_ALERTS_SECRET;
+      const provided = request.headers.get('x-run-alerts-secret');
+      if (!expected || provided !== expected) {
+        return json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders });
+      }
+    }
     const dryRun = searchParams.get('dryRun') === '1';
     const debug = searchParams.get('debug') === '1';
     const summary = await processSubscriptions(env, { force, dryRun, debug });
