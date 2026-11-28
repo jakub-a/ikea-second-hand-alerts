@@ -10,6 +10,14 @@ function jsonResponse(body, ok = true) {
   };
 }
 
+function clickProductSearch() {
+  fireEvent.click(document.querySelector('.search-button'));
+}
+
+function tabs() {
+  return screen.getByRole('navigation', { name: 'Tabs' });
+}
+
 describe('App', () => {
   afterEach(() => {
     cleanup();
@@ -28,21 +36,26 @@ describe('App', () => {
 
   it('renders default listings tab', () => {
     render(<App />);
-    expect(screen.getByRole('button', { name: 'Listings' })).toBeInTheDocument();
+    expect(within(tabs()).getByRole('button', { name: 'Search' })).toHaveClass('tab-bar-item-active');
+    expect(within(tabs()).getByRole('button', { name: 'Home' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'IKEA As-Is Watch' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
+    expect(document.querySelector('.search-button')).toBeInTheDocument();
   });
 
-  it('keeps Alerts, Listings, and Settings inside the shared page', () => {
+  it('keeps Home, Search, and Settings inside the shared page', () => {
     render(<App />);
     const page = document.querySelector('.page');
     expect(page).toContainElement(screen.getByRole('heading', { name: 'IKEA As-Is Watch' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
-    expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Alerts' }));
+    fireEvent.click(within(tabs()).getByRole('button', { name: 'Home' }));
+    const homeHeader = screen.getByRole('heading', { name: 'Home' }).closest('header');
+    expect(document.querySelector('.page')).toContainElement(homeHeader);
+    expect(homeHeader).toHaveClass('page-header');
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Settings' }));
+    expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Alerts' }));
+    expect(screen.getByRole('heading', { name: 'Settings' }).closest('header')).toHaveClass('page-header');
   });
 
   it('shows the denied notice for an active alert and hides it when nothing is active', () => {
@@ -70,8 +83,8 @@ describe('App', () => {
     );
 
     const paused = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
-    expect(screen.queryByRole('heading', { name: 'Notifications are blocked' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(document.querySelector('.notice')).not.toBeInTheDocument();
     expect(screen.queryByText('Notifications need permission. Toggle off and on to allow.')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kallax' })).toBeInTheDocument();
     paused.unmount();
@@ -90,10 +103,12 @@ describe('App', () => {
       ])
     );
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
-    const notice = screen.getByRole('heading', { name: 'Notifications are blocked' });
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const notice = document.querySelector('.notice');
+    expect(notice).not.toBeNull();
     expect(document.querySelector('.page')).toContainElement(notice);
-    expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
+    expect(within(notice).getByRole('heading', { name: 'Notifications are blocked' })).toBeInTheDocument();
+    expect(within(notice).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
     expect(screen.queryByText('denied')).not.toBeInTheDocument();
     vi.unstubAllGlobals();
     delete navigator.serviceWorker;
@@ -123,7 +138,7 @@ describe('App', () => {
     fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'tradfri' }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    clickProductSearch();
 
     expect(await screen.findByRole('link', { name: 'Open TRÅDFRI on IKEA' })).toBeInTheDocument();
   });
@@ -201,7 +216,7 @@ describe('App', () => {
       const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
       expect(snapshot['alert-a']).toEqual(['lamp-1', 'lamp-2']);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Shelf' }).closest('.alert-card')).not.toHaveTextContent(
       'New items'
     );
@@ -223,7 +238,7 @@ describe('App', () => {
     );
 
     const first = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByRole('button', { name: 'Test' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Settings' }).parentElement).not.toHaveTextContent(/App /);
@@ -238,7 +253,7 @@ describe('App', () => {
 
     localStorage.setItem('ikea-debug-mode', 'true');
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('button', { name: 'Test' })).toBeInTheDocument();
   });
 
@@ -255,10 +270,10 @@ describe('App', () => {
     fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    clickProductSearch();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load offers');
-    expect(screen.getByRole('button', { name: 'Listings' })).toHaveClass('nav-active');
+    expect(within(tabs()).getByRole('button', { name: 'Search' })).toHaveClass('tab-bar-item-active');
   });
 
   it('loads listings when the API returns JSON with a text/plain content type', async () => {
@@ -282,7 +297,7 @@ describe('App', () => {
     fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    clickProductSearch();
 
     expect(await screen.findByRole('link', { name: 'Open BILLY on IKEA' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -311,7 +326,7 @@ describe('App', () => {
     fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    clickProductSearch();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Search returned a non-JSON response.');
   });
@@ -423,7 +438,7 @@ describe('App', () => {
     fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    clickProductSearch();
     await screen.findByRole('link', { name: 'Open BILLY shelf on IKEA' });
     fireEvent.click(screen.getByRole('button', { name: /Save alert/ }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -447,7 +462,7 @@ describe('App', () => {
       expect(nextAlerts[0].unreadCount).toBe(0);
       expect(nextAlerts[0].hasNewItems).toBe(false);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Billy' })).toBeInTheDocument();
     expect(screen.queryByText(/New items/)).not.toBeInTheDocument();
 
@@ -459,13 +474,13 @@ describe('App', () => {
       expect(nextAlerts[0].unreadCount).toBe(1);
       expect(nextAlerts[0].hasNewItems).toBe(true);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByText('New items (1)')).toBeInTheDocument();
   });
 
   it('shows a centered create action and no header button when there are no alerts', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
     const header = screen.getByRole('banner');
     expect(within(header).queryByRole('button', { name: '+ New alert' })).not.toBeInTheDocument();
@@ -506,7 +521,7 @@ describe('App', () => {
     );
 
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await waitFor(() => {
       const snapshot = JSON.parse(localStorage.getItem('ikea-alert-offer-snapshot-v1') || '{}');
       expect(snapshot.old).toEqual([]);
@@ -538,7 +553,7 @@ describe('App', () => {
 
   it('closes the new alert sheet on Escape without creating an alert', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: '+ New alert' }));
     const dialog = await screen.findByRole('dialog', { name: 'New alert' });
     fireEvent.keyDown(dialog, { key: 'Escape' });
