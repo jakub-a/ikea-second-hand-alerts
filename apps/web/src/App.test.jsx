@@ -320,4 +320,64 @@ describe('App', () => {
       expect(subscribe).not.toHaveBeenCalled();
     });
   });
+
+  it('treats offers already listed at alert creation as seen', async () => {
+    const snapshotKey = 'ikea-alert-offer-snapshot-v1';
+    let offers = [
+      { id: 'billy-1', title: 'BILLY shelf', description: 'white', storeId: '294' },
+      { id: 'billy-2', title: 'BILLY bookcase', description: 'oak', storeId: '294' }
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (String(url).includes('/api/items')) {
+          return jsonResponse({ content: offers.map((offer) => ({ ...offer })) });
+        }
+        return jsonResponse({}, false);
+      })
+    );
+
+    const view = render(<App />);
+    fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
+      target: { value: 'billy' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByRole('link', { name: 'Open BILLY shelf on IKEA' });
+    fireEvent.click(screen.getByRole('button', { name: /Save alert/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Alert' }));
+    await waitFor(() => {
+      const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
+      const stored = JSON.parse(localStorage.getItem('ikea-alerts'));
+      expect(snapshot[stored[0].id]).toEqual(['billy-1', 'billy-2']);
+    });
+
+    const stored = JSON.parse(localStorage.getItem('ikea-alerts'));
+    const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
+    snapshot[stored[0].id] = ['billy-1', 'billy-2', 'marker'];
+    localStorage.setItem(snapshotKey, JSON.stringify(snapshot));
+    view.unmount();
+
+    render(<App />);
+    await waitFor(() => {
+      const nextSnapshot = JSON.parse(localStorage.getItem(snapshotKey));
+      const nextAlerts = JSON.parse(localStorage.getItem('ikea-alerts'));
+      expect(nextSnapshot[nextAlerts[0].id]).toEqual(['billy-1', 'billy-2']);
+      expect(nextAlerts[0].unreadCount).toBe(0);
+      expect(nextAlerts[0].hasNewItems).toBe(false);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(screen.getByRole('heading', { name: 'billy' })).toBeInTheDocument();
+    expect(screen.queryByText(/New items/)).not.toBeInTheDocument();
+
+    offers = [...offers, { id: 'billy-3', title: 'BILLY door', description: 'glass', storeId: '294' }];
+    cleanup();
+    render(<App />);
+    await waitFor(() => {
+      const nextAlerts = JSON.parse(localStorage.getItem('ikea-alerts'));
+      expect(nextAlerts[0].unreadCount).toBe(1);
+      expect(nextAlerts[0].hasNewItems).toBe(true);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(screen.getByText('New items (1)')).toBeInTheDocument();
+  });
 });
