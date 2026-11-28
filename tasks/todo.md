@@ -214,3 +214,22 @@ Use this for medium/high-risk work where explicit planning is helpful.
 - Review Notes:
   - Risks: desktop horizontal padding goes from 20px to 16px (`--space-4`). On small screens the listings shell cancels that padding so the search field does not get a second inset.
   - Rollback: revert this commit. No worker, secret, or deploy change.
+
+## Current Task
+- Goal: Notification notice, Settings controls, and keyword display on the web app.
+- Scope in: NotificationNotice, Base UI Switch / ToggleGroup / Collapsible, Settings rhythm, keyword capitalisation on alert cards, design-system page, unit tests, screenshots, bundle delta.
+- Scope out: worker logic, secrets, deploy config, i18n framework.
+- Workflow: `docs/ai-debug-framework.md` (multi-file UI) and `docs/release-checklist.md` (web checks; no deploy). Branch `cursor/notification-notice-settings-3010`.
+- Plan:
+  - [x] Measure JS gzip and capture 390px before screenshots.
+  - [x] Add the notice, Switch, store ToggleGroup, Advanced Collapsible, and keyword display.
+  - [x] Add the same controls to `/?ds=1`.
+  - [x] Unit tests for notice states, keyword capitalisation, and debug-gated Test buttons.
+  - [x] Run `check:tokens`, `test:unit`, and `test:e2e`. Capture after screenshots and the bundle delta.
+- Evidence:
+  - `npm run check:tokens` passed. `npm run test:unit` 28 passed. `npm run test:e2e` 3 passed.
+  - JS gzip with `VITE_APP_VERSION=0.1.0`: 77,857 bytes to 86,993 bytes (+9,136). Vite reported 78.05 kB to 87.13 kB.
+  - iOS Safari outside the installed app is covered by `readNotificationPermission` and a unit test.
+- Review Notes:
+  - Risks: Advanced replaces the old debug tools, so Run alert check and Debug subscription are no longer in Settings. The bundle grows by the Switch, Toggle, and Collapsible subpaths.
+  - Rollback: revert this commit. No worker, secret, or deploy change.
