@@ -74,3 +74,12 @@ Use this for medium/high-risk work where explicit planning is helpful.
   - [x] Replace local empty-state assets with the updated Figma exports.
   - [x] Update JSX/CSS to match centered composition and new artwork details.
   - [x] Validate in Chrome MCP and run `cd apps/web && npm run build`.
+
+## Current Task
+- Goal: Open the item a push notification is about when the user taps it.
+- Scope in: notification `url` for one listing vs several matches; `notificationclick` focuses an open app window or opens the target.
+- Scope out: moving `normalizeForMatch`, alert matching, badge UX.
+- Plan:
+  - [x] One fresh offer: payload url is the IKEA as-is listing. Several: existing alert deep link.
+  - [x] Click handler closes the notification, focuses and navigates an open app window, otherwise `clients.openWindow`.
+  - [x] Worker payload test, service-worker click test, then worker, web unit, build, and smoke checks.

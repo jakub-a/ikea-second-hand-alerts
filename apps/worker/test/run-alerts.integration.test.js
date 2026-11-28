@@ -833,6 +833,78 @@ describe('/api/run-alerts integration', () => {
     expect(payload.body).toBe('Billy: 1 new match(es).');
     expect(payload.alertId).toBe('a-billy');
     expect(payload.newCount).toBe(1);
+    expect(payload.url).toContain('tab=alerts');
+    expect(payload.url).toContain('alertId=a-billy');
+  });
+
+  it('puts a listing url in the payload for one item and an alert link for several', async () => {
+    async function capturePayload(content) {
+      const subscriptionKeys = await generateSubscriptionKeys();
+      const endpoint = 'https://push.example.com/sub-1';
+      const record = {
+        endpoint,
+        subscription: { endpoint, keys: subscriptionKeys.keys },
+        alerts: [
+          { id: 'a-billy', name: 'Billy', keywords: ['billy'], storeIds: ['294'], active: true }
+        ],
+        lastSeenIds: []
+      };
+      const env = {
+        IKEA_API_BASE: 'https://ikea.example.test',
+        ...(await generateVapidKeys()),
+        SUBSCRIPTIONS: createMemoryKv({ 'sub:abc': JSON.stringify(record) })
+      };
+      let pushInit;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url, init) => {
+          if (new URL(url).hostname === 'ikea.example.test') {
+            return { ok: true, json: async () => ({ totalPages: 1, content }) };
+          }
+          pushInit = init;
+          return { ok: true, status: 201, text: async () => '' };
+        })
+      );
+      const response = await worker.fetch(new Request('https://worker.test/api/run-alerts', { method: 'POST' }), env);
+      expect(response.status).toBe(200);
+      return decryptPushBody(
+        pushInit.body,
+        subscriptionKeys.keyPair.privateKey,
+        subscriptionKeys.auth,
+        subscriptionKeys.publicRaw
+      );
+    }
+
+    const one = await capturePayload([
+      {
+        id: 'g',
+        title: 'BILLY shelf',
+        storeId: '294',
+        offers: [{ id: 'new-1', offerNumber: '875149632' }]
+      }
+    ]);
+    expect(one.url).toBe('https://www.ikea.com/pl/pl/second-hand/buy-from-ikea/#/wrocław/875149632');
+
+    vi.restoreAllMocks();
+    const several = await capturePayload([
+      {
+        id: 'g1',
+        title: 'BILLY shelf',
+        storeId: '294',
+        offers: [{ id: 'new-1', offerNumber: '875149632' }]
+      },
+      {
+        id: 'g2',
+        title: 'BILLY bookcase',
+        storeId: '294',
+        offers: [{ id: 'new-2', offerNumber: '111' }]
+      }
+    ]);
+    expect(several.url.startsWith('/?')).toBe(true);
+    expect(several.url).toContain('tab=alerts');
+    expect(several.url).toContain('alertId=a-billy');
+    expect(several.url).toContain('newCount=2');
+    expect(several.url).not.toContain('ikea.com');
   });
 
   it('encrypts the RFC 8291 example payload', async () => {
@@ -883,9 +955,10 @@ describe('/api/run-alerts integration', () => {
 });
 
 describe('service worker push', () => {
-  function loadServiceWorker() {
+  function loadServiceWorker(windowClients = []) {
     const notifications = [];
     const fetches = [];
+    const opened = [];
     const listeners = {};
     const self = {
       skipWaiting() {},
@@ -895,7 +968,11 @@ describe('service worker push', () => {
       },
       clients: {
         claim: async () => {},
-        matchAll: async () => []
+        matchAll: async () => windowClients,
+        openWindow: async (url) => {
+          opened.push(url);
+          return null;
+        }
       },
       registration: {
         showNotification: async (title, options) => {
@@ -923,7 +1000,26 @@ describe('service worker push', () => {
       }
     });
     vm.runInContext(readFileSync(new URL('../../web/public/sw.js', import.meta.url), 'utf8'), context);
-    return { listeners, notifications, fetches };
+    return { listeners, notifications, fetches, opened };
+  }
+
+  async function clickNotification(listeners, data) {
+    let pending = Promise.resolve();
+    const notification = {
+      data,
+      closed: false,
+      close() {
+        this.closed = true;
+      }
+    };
+    listeners.notificationclick({
+      notification,
+      waitUntil(promise) {
+        pending = promise;
+      }
+    });
+    await pending;
+    return notification;
   }
 
   it('shows the push payload and does not read the notification queue', async () => {
@@ -972,5 +1068,52 @@ describe('service worker push', () => {
     await dispatch({ data: null });
     expect(fetches).toEqual([]);
     expect(notifications[1].title).toBe('IKEA Second-Hand Alert');
+  });
+
+  it('focuses the open app for an alert and opens a listing in a new window', async () => {
+    const navigated = [];
+    const focused = [];
+    const appClient = {
+      url: 'https://app.test/',
+      navigate: async (url) => {
+        navigated.push(url);
+      },
+      focus: async () => {
+        focused.push(appClient.url);
+      }
+    };
+    const otherClient = { url: 'https://www.ikea.com/pl/pl/', focus: async () => focused.push('ikea') };
+    const { listeners, opened } = loadServiceWorker([otherClient, appClient]);
+
+    const alertClick = await clickNotification(listeners, {
+      url: '/?tab=alerts&alertId=a-billy&newCount=2',
+      alertId: 'a-billy',
+      newCount: 2,
+      notificationId: 'n1'
+    });
+    expect(alertClick.closed).toBe(true);
+    expect(navigated).toEqual(['https://app.test/?tab=alerts&alertId=a-billy&newCount=2&notificationId=n1']);
+    expect(focused).toEqual(['https://app.test/']);
+    expect(opened).toEqual([]);
+
+    const listing = 'https://www.ikea.com/pl/pl/second-hand/buy-from-ikea/#/wrocław/875149632';
+    const listingClick = await clickNotification(listeners, {
+      url: listing,
+      alertId: 'a-billy',
+      newCount: 1,
+      notificationId: 'n2'
+    });
+    expect(listingClick.closed).toBe(true);
+    expect(navigated).toEqual(['https://app.test/?tab=alerts&alertId=a-billy&newCount=2&notificationId=n1']);
+    expect(focused).toEqual(['https://app.test/']);
+    expect(opened).toEqual([new URL(listing).href]);
+
+    const { listeners: freshListeners, opened: freshOpened } = loadServiceWorker();
+    const coldClick = await clickNotification(freshListeners, {
+      url: '/?tab=alerts&alertId=a-billy',
+      alertId: 'a-billy'
+    });
+    expect(coldClick.closed).toBe(true);
+    expect(freshOpened).toEqual(['https://app.test/?tab=alerts&alertId=a-billy']);
   });
 });

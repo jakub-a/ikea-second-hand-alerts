@@ -573,6 +573,30 @@ function pushMissSample(samples, reason, offer) {
   });
 }
 
+const STORE_SLUG_BY_ID = {
+  '188': 'warszawa+janki',
+  '203': 'gdańsk',
+  '204': 'kraków',
+  '205': 'poznań',
+  '294': 'wrocław',
+  '306': 'katowice',
+  '307': 'warszawa+targówek',
+  '311': 'lublin',
+  '329': 'łódź',
+  '429': 'bydgoszcz'
+};
+
+function listingUrlForOffer(offer) {
+  const child = Array.isArray(offer?.offers) ? offer.offers[0] : null;
+  const direct = offer?.url || offer?.productUrl || child?.url || child?.productUrl;
+  if (typeof direct === 'string' && /^https?:\/\//i.test(direct)) return direct;
+  const offerNumber = child?.offerNumber || offer?.offerNumber;
+  const storeId = String(offer?.storeId || offer?.storeID || offer?.store || '');
+  const slug = STORE_SLUG_BY_ID[storeId];
+  if (!offerNumber || !slug) return '';
+  return `https://www.ikea.com/pl/pl/second-hand/buy-from-ikea/#/${slug}/${offerNumber}`;
+}
+
 async function processSubscriptions(env, options = {}) {
   const debug = options.debug === true;
   const dryRun = options.dryRun === true;
@@ -721,7 +745,9 @@ async function processSubscriptions(env, options = {}) {
         if (alert.keywords?.length) params.set('keywords', alert.keywords.join(','));
         params.set('newCount', String(fresh.length));
         params.set('notificationId', notificationId);
-        const url = params.toString() ? `/?${params}` : '/';
+        const alertUrl = params.toString() ? `/?${params}` : '/';
+        const listingUrl = fresh.length === 1 ? listingUrlForOffer(first) : '';
+        const url = listingUrl || alertUrl;
         const payload = {
           title,
           body,
