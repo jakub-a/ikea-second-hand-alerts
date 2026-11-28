@@ -30,6 +30,13 @@
   font-size: var(--text-sm);
 }
 
+.ds-components {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .ds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));

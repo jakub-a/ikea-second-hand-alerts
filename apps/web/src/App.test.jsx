@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App.jsx';
 
 function jsonResponse(body, ok = true) {
@@ -344,7 +344,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await screen.findByRole('link', { name: 'Open BILLY shelf on IKEA' });
     fireEvent.click(screen.getByRole('button', { name: /Save alert/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save Alert' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => {
       const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
       const stored = JSON.parse(localStorage.getItem('ikea-alerts'));
@@ -379,5 +379,89 @@ describe('App', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
     expect(screen.getByText('New items (1)')).toBeInTheDocument();
+  });
+
+  it('shows a centered create action and no header button when there are no alerts', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+
+    const header = screen.getByRole('banner');
+    expect(within(header).queryByRole('button', { name: '+ New alert' })).not.toBeInTheDocument();
+    const empty = screen.getByRole('heading', { name: 'No alerts yet' }).closest('.alerts-empty');
+    expect(empty).not.toBeNull();
+    expect(within(empty).getByRole('button', { name: '+ New alert' })).toBeInTheDocument();
+    expect(within(empty).getByText("Create one and we'll do the checking.")).toBeInTheDocument();
+  });
+
+  it('keeps save disabled until the hunt has text, then Enter adds it on top and seeds current matches', async () => {
+    localStorage.setItem(
+      'ikea-alerts',
+      JSON.stringify([
+        {
+          id: 'old',
+          name: 'Lamp',
+          keywords: ['lamp'],
+          storeIds: ['294'],
+          active: true,
+          unreadCount: 0,
+          hasNewItems: false
+        }
+      ])
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const href = String(url);
+        if (!href.includes('/api/items')) return jsonResponse({}, false);
+        const query = new URL(href, 'http://local').searchParams.get('query') || '';
+        if (query === 'kallax') {
+          return jsonResponse({
+            content: [{ id: 'kallax-1', title: 'KALLAX', description: 'white', storeId: '294' }]
+          });
+        }
+        return jsonResponse({ content: [] });
+      })
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    await waitFor(() => {
+      const snapshot = JSON.parse(localStorage.getItem('ikea-alert-offer-snapshot-v1') || '{}');
+      expect(snapshot.old).toEqual([]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New alert' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New alert' });
+    const save = within(dialog).getByRole('button', { name: 'Save alert' });
+    expect(save).toBeDisabled();
+    expect(within(dialog).getByText('In Wrocław · change in Settings')).toBeInTheDocument();
+    const input = within(dialog).getByLabelText('What are you hunting?');
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'kallax' } });
+    expect(save).toBeEnabled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const stored = JSON.parse(localStorage.getItem('ikea-alerts'));
+      expect(stored.map((item) => item.name)).toEqual(['kallax', 'Lamp']);
+      const snapshot = JSON.parse(localStorage.getItem('ikea-alert-offer-snapshot-v1'));
+      expect(snapshot[stored[0].id]).toEqual(['kallax-1']);
+      expect(snapshot.old).toEqual([]);
+    });
+    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('kallax');
+  });
+
+  it('closes the new alert sheet on Escape without creating an alert', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ New alert' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New alert' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(localStorage.getItem('ikea-alerts')).toBeNull();
   });
 });
