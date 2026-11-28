@@ -590,6 +590,10 @@ body {
   color: #0f172a;
 }
 
+.listing-error {
+  margin: 12px 16px 0;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

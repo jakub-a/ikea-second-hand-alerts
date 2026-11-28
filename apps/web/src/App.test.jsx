@@ -160,4 +160,78 @@ describe('App', () => {
     });
     expect(screen.getByText('Alert check triggered.')).toBeInTheDocument();
   });
+
+  it('shows a listings error when search fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (String(url).includes('/api/items')) return jsonResponse({}, false);
+        return jsonResponse({}, false);
+      })
+    );
+
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+      target: { value: 'billy' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load offers');
+    expect(screen.getByRole('button', { name: 'Listings' })).toHaveClass('nav-active');
+  });
+
+  it('loads listings when the API returns JSON with a text/plain content type', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (String(url).includes('/api/items')) {
+          return {
+            ok: true,
+            headers: { get: () => 'text/plain;charset=UTF-8' },
+            json: async () => ({
+              content: [{ id: 'billy-1', title: 'BILLY', description: 'shelf', storeId: '294' }]
+            })
+          };
+        }
+        return jsonResponse({}, false);
+      })
+    );
+
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+      target: { value: 'billy' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByRole('link', { name: 'Open BILLY on IKEA' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a listings error when search returns non-JSON', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (String(url).includes('/api/items')) {
+          return {
+            ok: true,
+            headers: {
+              get: (name) => (String(name).toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null)
+            },
+            json: async () => {
+              throw new SyntaxError("Unexpected token '<'");
+            }
+          };
+        }
+        return jsonResponse({}, false);
+      })
+    );
+
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+      target: { value: 'billy' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Search returned a non-JSON response.');
+  });
 });
