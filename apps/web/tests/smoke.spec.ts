@@ -37,16 +37,16 @@ test('@search single-city and multi-city searches are consistent', async ({ page
   await page.locator('.search-button').click();
   await expect(page.getByText('Found 1 item', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /Wrocław/i }).click();
   await page.getByRole('button', { name: /Gdańsk/i }).click();
-  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('tab', { name: 'Search' }).click();
   await page.locator('.search-button').click();
   await expect(page.getByText('Found 1 item', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /Wrocław/i }).click();
-  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('tab', { name: 'Search' }).click();
   await page.locator('.search-button').click();
   await expect(page.getByText('Found 2 items', { exact: true })).toBeVisible();
 });
@@ -66,7 +66,7 @@ test('@notification deep-link opens alerts and keeps unread increment idempotent
   await expect(page.getByRole('heading', { name: 'Alerts' })).toBeVisible();
   // Count lives on the card. The nav dot only says some alert is unread.
   const newBadge = page.locator('.alert-new-badge');
-  const navDot = page.locator('.tab-badge-dot');
+  const navDot = page.getByRole('tab', { name: 'Settings' }).locator('.tab-badge-dot');
   await expect(newBadge).toHaveText('New items (2)');
   await expect(navDot).toBeVisible();
 
@@ -74,9 +74,9 @@ test('@notification deep-link opens alerts and keeps unread increment idempotent
   await expect(newBadge).toHaveText('New items (2)');
   await expect(navDot).toBeVisible();
 
-  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('heading', { name: 'Test Alert' }).click();
-  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('tab', { name: 'Settings' }).click();
   await expect(newBadge).toHaveCount(0);
   await expect(navDot).toHaveCount(0);
 });
@@ -94,7 +94,7 @@ test('@notification multiple alert notifications keep per-alert unread isolation
   });
 
   const cards = page.locator('.alert-card');
-  const navDot = page.locator('.tab-badge-dot');
+  const navDot = page.getByRole('tab', { name: 'Settings' }).locator('.tab-badge-dot');
 
   await page.goto('/?tab=alerts&alertId=a1&newCount=2&notificationId=n1');
   // The next navigation reads localStorage. Wait until this increment is on screen.
@@ -106,7 +106,7 @@ test('@notification multiple alert notifications keep per-alert unread isolation
   await expect(navDot).toBeVisible();
 
   await cards.nth(0).click();
-  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('tab', { name: 'Settings' }).click();
   await expect(cards.nth(0).locator('.alert-new-badge')).toHaveCount(0);
   await expect(cards.nth(1).locator('.alert-new-badge')).toHaveText('New items (1)');
   // The second alert is still unread, so the shared nav dot stays.

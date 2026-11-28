@@ -19,10 +19,10 @@ describe('TabBar', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: /Search/ })).toHaveTextContent('4');
+    expect(screen.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Search' })).toHaveTextContent('4');
     expect(document.querySelector('.tab-badge-dot')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(onChange).toHaveBeenCalledWith('settings');
   });
 

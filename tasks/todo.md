@@ -252,3 +252,20 @@ Use this for medium/high-risk work where explicit planning is helpful.
 - Review Notes:
   - Risks: `?tab=alerts` opens Settings, where the list now lives. The unread dot is on Settings. `theme-color` is the surface white so it matches the header.
   - Rollback: revert this commit. No worker, secret, or deploy change.
+
+## Current Task
+- Goal: Use a ready iOS 26/27 liquid-glass tab bar instead of the flat blur bar.
+- Scope in: `@zakisheriff/liquid-glass` `GlassNav`, keep Home / Search / Settings and the unread dot, clear the taller floating bar.
+- Scope out: Home data, alerts redesign, worker, deploy.
+- Workflow: `docs/ai-debug-framework.md` and `docs/release-checklist.md` (web unit, tokens, smoke).
+- Plan:
+  - [x] Swap the custom bar for `GlassNav` and reset app button styles so the glass shows.
+  - [x] Keep the IKEA blue active tint and the Settings unread dot.
+  - [x] Unit tests, `check:tokens`, smoke, 390px screenshots.
+- Evidence:
+  - `npm run test:unit` 30 passed. `npm run check:tokens` passed. `npm run test:smoke` 3 passed.
+  - Glass fill is `rgba(255, 255, 255, 0.66)` with `blur(6px) saturate(1.9)`. Footer ends at y=720, bar starts at y=766.
+  - Vite gzip (`VITE_APP_VERSION=baseline`): JS 87.28 kB to 104.17 kB (+16.89 kB). CSS 5.38 kB to 10.29 kB (+4.91 kB).
+- Review Notes:
+  - Risks: the refraction engine is most of the gzip increase. On Android Chrome the library vibrates for 8ms on press; iOS does not.
+  - Rollback: revert this commit. No worker, secret, or deploy change.
