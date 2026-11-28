@@ -36,8 +36,8 @@ describe('App', () => {
 
   it('renders default listings tab', () => {
     render(<App />);
-    expect(within(tabs()).getByRole('button', { name: 'Search' })).toHaveClass('tab-bar-item-active');
-    expect(within(tabs()).getByRole('button', { name: 'Home' })).toBeInTheDocument();
+    expect(within(tabs()).getByRole('tab', { name: 'Search' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tabs()).getByRole('tab', { name: 'Home' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'IKEA As-Is Watch' })).toBeInTheDocument();
     expect(document.querySelector('.search-button')).toBeInTheDocument();
   });
@@ -47,12 +47,12 @@ describe('App', () => {
     const page = document.querySelector('.page');
     expect(page).toContainElement(screen.getByRole('heading', { name: 'IKEA As-Is Watch' }));
 
-    fireEvent.click(within(tabs()).getByRole('button', { name: 'Home' }));
+    fireEvent.click(within(tabs()).getByRole('tab', { name: 'Home' }));
     const homeHeader = screen.getByRole('heading', { name: 'Home' }).closest('header');
     expect(document.querySelector('.page')).toContainElement(homeHeader);
     expect(homeHeader).toHaveClass('page-header');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Settings' }));
     expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Alerts' }));
     expect(screen.getByRole('heading', { name: 'Settings' }).closest('header')).toHaveClass('page-header');
@@ -83,7 +83,7 @@ describe('App', () => {
     );
 
     const paused = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(document.querySelector('.notice')).not.toBeInTheDocument();
     expect(screen.queryByText('Notifications need permission. Toggle off and on to allow.')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kallax' })).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('App', () => {
       ])
     );
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     const notice = document.querySelector('.notice');
     expect(notice).not.toBeNull();
     expect(document.querySelector('.page')).toContainElement(notice);
@@ -216,7 +216,7 @@ describe('App', () => {
       const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
       expect(snapshot['alert-a']).toEqual(['lamp-1', 'lamp-2']);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Shelf' }).closest('.alert-card')).not.toHaveTextContent(
       'New items'
     );
@@ -238,9 +238,9 @@ describe('App', () => {
     );
 
     const first = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.queryByRole('button', { name: 'Test' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Settings' }).parentElement).not.toHaveTextContent(/App /);
     expect(screen.queryByText('App version')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
@@ -253,7 +253,7 @@ describe('App', () => {
 
     localStorage.setItem('ikea-debug-mode', 'true');
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.getByRole('button', { name: 'Test' })).toBeInTheDocument();
   });
 
@@ -273,7 +273,7 @@ describe('App', () => {
     clickProductSearch();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load offers');
-    expect(within(tabs()).getByRole('button', { name: 'Search' })).toHaveClass('tab-bar-item-active');
+    expect(within(tabs()).getByRole('tab', { name: 'Search' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('loads listings when the API returns JSON with a text/plain content type', async () => {
@@ -390,7 +390,7 @@ describe('App', () => {
       });
       expect(Array.from(subscribe.mock.calls[0][0].applicationServerKey)).toEqual(decodePublicKey(publicKey));
       expect(subscribe.mock.calls[0][0].userVisibleOnly).toBe(true);
-      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
       expect(screen.getByText('Push alerts enabled.')).toBeInTheDocument();
     });
 
@@ -407,7 +407,7 @@ describe('App', () => {
       );
 
       render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
 
       expect(
         await screen.findByText(
@@ -462,7 +462,7 @@ describe('App', () => {
       expect(nextAlerts[0].unreadCount).toBe(0);
       expect(nextAlerts[0].hasNewItems).toBe(false);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Billy' })).toBeInTheDocument();
     expect(screen.queryByText(/New items/)).not.toBeInTheDocument();
 
@@ -474,13 +474,13 @@ describe('App', () => {
       expect(nextAlerts[0].unreadCount).toBe(1);
       expect(nextAlerts[0].hasNewItems).toBe(true);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.getByText('New items (1)')).toBeInTheDocument();
   });
 
   it('shows a centered create action and no header button when there are no alerts', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
 
     const header = screen.getByRole('banner');
     expect(within(header).queryByRole('button', { name: '+ New alert' })).not.toBeInTheDocument();
@@ -521,7 +521,7 @@ describe('App', () => {
     );
 
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     await waitFor(() => {
       const snapshot = JSON.parse(localStorage.getItem('ikea-alert-offer-snapshot-v1') || '{}');
       expect(snapshot.old).toEqual([]);
@@ -553,7 +553,7 @@ describe('App', () => {
 
   it('closes the new alert sheet on Escape without creating an alert', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: '+ New alert' }));
     const dialog = await screen.findByRole('dialog', { name: 'New alert' });
     fireEvent.keyDown(dialog, { key: 'Escape' });

@@ -1,3 +1,6 @@
+import { GlassNav } from '@zakisheriff/liquid-glass';
+import '@zakisheriff/liquid-glass/styles.css';
+
 export function HomeIcon() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -44,26 +47,23 @@ function TabBadge({ badge }) {
 }
 
 export function TabBar({ tabs, activeId, onChange }) {
+  const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.id === activeId));
   return (
-    <nav className="tab-bar" aria-label="Tabs">
-      {tabs.map((tab) => {
-        const active = tab.id === activeId;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            className={`tab-bar-item${active ? ' tab-bar-item-active' : ''}`}
-            aria-current={active ? 'page' : undefined}
-            onClick={() => onChange(tab.id)}
-          >
+    <nav className="tab-bar-slot" aria-label="Tabs">
+      <GlassNav
+        aria-label="Tabs"
+        activeIndex={activeIndex}
+        onChange={(index) => onChange(tabs[index].id)}
+        items={tabs.map((tab) => ({
+          label: tab.label,
+          icon: (
             <span className="tab-bar-icon">
               {tab.icon}
               <TabBadge badge={tab.badge} />
             </span>
-            <span className="tab-bar-label">{tab.label}</span>
-          </button>
-        );
-      })}
+          )
+        }))}
+      />
     </nav>
   );
 }
