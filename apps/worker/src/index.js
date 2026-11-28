@@ -451,6 +451,22 @@ async function handleTestNotification(request, env) {
   return json({ ok: true, status: result.status }, { headers: corsHeaders });
 }
 
+async function seenIdsForNewAlert(alert, env) {
+  const keywords = (alert.keywords || []).map((keyword) => normalizeQuery(keyword)).filter(Boolean);
+  const storeIds = Array.isArray(alert.storeIds) ? alert.storeIds : [];
+  if (keywords.length === 0 || storeIds.length === 0) return [];
+  const groups = [];
+  for (const storeId of storeIds) {
+    for (const keyword of keywords) {
+      const fetched = await fetchAlertQuery({ storeId, query: keyword }, env);
+      if (fetched.incomplete) return null;
+      groups.push(fetched.offers);
+    }
+  }
+  const offers = mergeUniqueOffersById(...groups);
+  return [...new Set(offers.flatMap((offer) => resolveOfferIds(offer)))];
+}
+
 async function handleAlerts(request, env) {
   const body = await request.json();
   const { endpoint, alerts } = body || {};
@@ -461,7 +477,26 @@ async function handleAlerts(request, env) {
   if (!raw) return json({ error: 'Subscription not found' }, { status: 404, headers: corsHeaders });
 
   const record = JSON.parse(raw);
+  const previousIds = new Set(
+    (Array.isArray(record.alerts) ? record.alerts : []).map((alert) => alert?.id).filter(Boolean)
+  );
   record.alerts = Array.isArray(alerts) ? alerts : [];
+  const seenIdsByAlert = { ...(record.seenIdsByAlert || {}) };
+  let seeded = false;
+  for (const alert of record.alerts) {
+    const alertId = alert?.id;
+    if (!alertId || previousIds.has(alertId) || Array.isArray(seenIdsByAlert[alertId])) continue;
+    let ids = null;
+    try {
+      ids = await seenIdsForNewAlert(alert, env);
+    } catch (err) {
+      continue;
+    }
+    if (!Array.isArray(ids)) continue;
+    seenIdsByAlert[alertId] = ids;
+    seeded = true;
+  }
+  if (seeded) record.seenIdsByAlert = seenIdsByAlert;
   await env.SUBSCRIPTIONS.put(`sub:${key}`, JSON.stringify(record));
   return json({ ok: true }, { headers: corsHeaders });
 }

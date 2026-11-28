@@ -952,6 +952,85 @@ describe('/api/run-alerts integration', () => {
     );
     expect(Buffer.from(body)).toEqual(Buffer.from(expected));
   });
+
+  it('seeds a new alert with current matches and pushes only a later offer', async () => {
+    const subscriptionKeys = await generateSubscriptionKeys();
+    const endpoint = 'https://push.example.com/sub-new';
+    const kv = createMemoryKv();
+    const env = {
+      IKEA_API_BASE: 'https://ikea.example.test',
+      ...(await generateVapidKeys()),
+      SUBSCRIPTIONS: kv
+    };
+    const offers = [
+      { id: 'g1', title: 'BILLY shelf', offers: [{ id: 'billy-1' }] },
+      { id: 'g2', title: 'BILLY bookcase', offers: [{ id: 'billy-2' }] }
+    ];
+    const pushBodies = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        const target = new URL(url);
+        if (target.hostname === 'ikea.example.test') {
+          return { ok: true, json: async () => ({ totalPages: 1, content: offers }) };
+        }
+        pushBodies.push(init);
+        return { ok: true, status: 201, text: async () => '' };
+      })
+    );
+
+    const subscribe = await worker.fetch(
+      new Request('https://worker.test/api/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subscription: { endpoint, keys: subscriptionKeys.keys },
+          keywords: ['billy'],
+          storeIds: ['294']
+        })
+      }),
+      env
+    );
+    expect(subscribe.status).toBe(200);
+
+    const alert = { id: 'a-billy', name: 'billy', keywords: ['billy'], storeIds: ['294'], active: true };
+    const syncAlerts = () =>
+      worker.fetch(
+        new Request('https://worker.test/api/alerts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint, alerts: [alert] })
+        }),
+        env
+      );
+    expect((await syncAlerts()).status).toBe(200);
+
+    const first = await worker.fetch(
+      new Request('https://worker.test/api/run-alerts?debug=1', { method: 'POST' }),
+      env
+    );
+    const firstData = await first.json();
+    const firstAlert = firstData.summary.subscriptions[0].alerts.find((item) => item.alertId === 'a-billy');
+    expect(firstAlert.offersMatched).toBe(2);
+    expect(firstAlert.offersFresh).toBe(0);
+    expect(firstData.summary.notificationsSent).toBe(0);
+    expect(pushBodies).toHaveLength(0);
+
+    offers.push({ id: 'g3', title: 'BILLY door', offers: [{ id: 'billy-3' }] });
+    expect((await syncAlerts()).status).toBe(200);
+
+    const second = await worker.fetch(new Request('https://worker.test/api/run-alerts', { method: 'POST' }), env);
+    expect(second.status).toBe(200);
+    expect(pushBodies).toHaveLength(1);
+    const payload = await decryptPushBody(
+      pushBodies[0].body,
+      subscriptionKeys.keyPair.privateKey,
+      subscriptionKeys.auth,
+      subscriptionKeys.publicRaw
+    );
+    expect(payload.newCount).toBe(1);
+    expect(payload.alertId).toBe('a-billy');
+  });
 });
 
 describe('service worker push', () => {

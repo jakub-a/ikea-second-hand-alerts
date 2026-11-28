@@ -132,6 +132,10 @@ function saveAlertOfferSnapshot(snapshot) {
   localStorage.setItem(ALERT_SNAPSHOT_STORAGE_KEY, JSON.stringify(snapshot));
 }
 
+function snapshotIdsFromOffers(offers) {
+  return offers.map((item) => String(item.id)).filter(Boolean).slice(0, 200);
+}
+
 function parseDateToMs(value) {
   if (!value || typeof value !== 'string') return null;
   const ms = Date.parse(value);
@@ -416,6 +420,7 @@ async function fetchDebugSubscription() {
 }
 
 async function syncAlertsToServer(alerts) {
+  if (!navigator.serviceWorker?.ready) return;
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) return;
@@ -784,7 +789,7 @@ export default function App() {
         activeAlerts.map(async (alert) => {
           try {
             const data = await fetchOffers(alert.storeIds.join(','), normalizeQuery(alert.keywords.join(' ')));
-            const ids = data.map((item) => String(item.id)).filter(Boolean).slice(0, 200);
+            const ids = snapshotIdsFromOffers(data);
             nextSnapshot[alert.id] = ids;
             const previousIds = new Set(previousSnapshot[alert.id] || []);
             const newCount = ids.filter((id) => !previousIds.has(id)).length;
@@ -831,6 +836,12 @@ export default function App() {
         return next;
       });
 
+      const latestSnapshot = loadAlertOfferSnapshot();
+      for (const [alertId, ids] of Object.entries(latestSnapshot)) {
+        if (!Object.prototype.hasOwnProperty.call(nextSnapshot, alertId)) {
+          nextSnapshot[alertId] = ids;
+        }
+      }
       if (Object.keys(nextSnapshot).length > 0) {
         saveAlertOfferSnapshot(nextSnapshot);
       }
@@ -944,16 +955,17 @@ export default function App() {
     setIsAlertModalOpen(true);
   };
 
-  const saveCurrentSearchAsAlert = () => {
+  const saveCurrentSearchAsAlert = async () => {
     const name = alertNameInput.trim();
     if (!name) {
       setStatus('Give the alert a name.');
       return;
     }
+    const id = crypto.randomUUID();
     const next = [
       ...alerts,
       {
-        id: crypto.randomUUID(),
+        id,
         name,
         keywords,
         storeIds: activeStoreIds,
@@ -965,7 +977,16 @@ export default function App() {
     setAlerts(next);
     saveAlertsToStorage(next);
     syncAlertsToServer(next);
-    setStatus('Alert created.');
+    let createdStatus = 'Alert created.';
+    try {
+      const data = await fetchOffers(activeStoreIds.join(','), normalizeQuery(keywords.join(' ')));
+      const snapshot = loadAlertOfferSnapshot();
+      snapshot[id] = snapshotIdsFromOffers(data);
+      saveAlertOfferSnapshot(snapshot);
+    } catch (err) {
+      createdStatus = 'Alert created. Current matches could not be marked as seen.';
+    }
+    setStatus(createdStatus);
     setIsAlertModalOpen(false);
   };
 
