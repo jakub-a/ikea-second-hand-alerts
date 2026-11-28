@@ -1,7 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { normalizeForMatch } from '../../../shared/normalize-for-match.js';
 import { normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
-import { Agentation } from 'agentation';
 import {
   Armchair,
   Bell,
@@ -501,9 +500,6 @@ function HoldToggleButton({ active, onToggle }) {
 }
 
 export default function App() {
-  const shouldRenderAgentation =
-    import.meta.env.DEV &&
-    import.meta.env.MODE !== 'test';
   const [selectedStoreIds, setSelectedStoreIds] = useState([DEFAULT_STORE_ID]);
   const [stores, setStores] = useState(KNOWN_STORES);
   const [keywordsInput, setKeywordsInput] = useState('');
@@ -1515,7 +1511,6 @@ export default function App() {
           Settings
         </button>
       </nav>
-      {shouldRenderAgentation && <Agentation endpoint="http://127.0.0.1:4747" />}
     </div>
   );
 }
