@@ -33,6 +33,30 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
   });
 
+  it('keeps Alerts, Listings, and Settings inside the shared page', () => {
+    render(<App />);
+    const page = document.querySelector('.page');
+    expect(page).toContainElement(screen.getByRole('heading', { name: 'IKEA As-Is Watch' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Alerts' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Settings' }));
+  });
+
+  it('keeps the notification permission line copy inside the page', async () => {
+    vi.stubGlobal('Notification', {
+      permission: 'denied',
+      requestPermission: vi.fn(async () => 'denied')
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    const line = await screen.findByText('Notifications need permission. Toggle off and on to allow.');
+    expect(document.querySelector('.page')).toContainElement(line);
+    vi.unstubAllGlobals();
+  });
+
   it('shows TRÅDFRI when the keyword is tradfri', async () => {
     vi.stubGlobal(
       'fetch',

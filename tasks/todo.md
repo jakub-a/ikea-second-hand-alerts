@@ -197,3 +197,20 @@ Use this for medium/high-risk work where explicit planning is helpful.
 - Review Notes:
   - Risks: the sheet adds about 21 KB gzip. The highlight uses `linear` because `--ease` finishes the fade in the first fraction of 1.5s.
   - Rollback: revert this commit. No worker, secret, or deploy change.
+
+## Current Task
+- Goal: One shared page container so Alerts, Listings, and Settings are inset from the screen edge and the page background reaches the bottom of the viewport.
+- Scope in: `.page` padding and background, remove the mobile body background that stopped short, Base UI import check and gzip measurement.
+- Scope out: notification-permission copy and behavior, keyword display, worker, settings logic, secrets, deploy config, plush artwork.
+- Plan:
+  - [x] Reproduce the 390px flush edge and the grey band under the white sheet.
+  - [x] Add `.page` and use it for Alerts, Listings, and Settings. Keep the nav safe-area padding.
+  - [x] Confirm Base UI imports are subpaths and measure gzip per primitive.
+  - [x] Unit tests, `check:tokens`, e2e, before/after screenshots.
+- Evidence:
+  - At 390px, Alerts title, count, cards, and the permission line move from x=0 to x=16. Page background is white and 844px tall, so the grey band is gone. Settings title and section headings move to x=16. Listings hero stays full-bleed because its own padding already insets the search.
+  - `npm run test:unit` 15 passed. `npm run check:tokens` passed. `npm run test:e2e` 3 passed.
+  - Vite gzip (`VITE_APP_VERSION=bundle-measure`): Dialog subpath 78.06 KB JS. Same Sheet without the Dialog import 57.31 KB. Dialog cost +20.75 KB gzip. Root import 77.97 KB. Not shipped: `@base-ui/react/button` on top of Dialog is +0.08 KB.
+- Review Notes:
+  - Risks: desktop horizontal padding goes from 20px to 16px (`--space-4`). On small screens the listings shell cancels that padding so the search field does not get a second inset.
+  - Rollback: revert this commit. No worker, secret, or deploy change.
