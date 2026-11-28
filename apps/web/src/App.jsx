@@ -1156,12 +1156,12 @@ export default function App() {
               <div className="results-header">
                 <h4 className="results-title">
                   {filteredOffers.length > 0
-                    ? `🎉 Yaay! I found ${filteredOffers.length} item${filteredOffers.length === 1 ? '' : 's'}`
+                    ? `Found ${filteredOffers.length} ${filteredOffers.length === 1 ? 'item' : 'items'}`
                     : 'Nothing is there this time'}
                 </h4>
               </div>
               <div className="save-alert-row save-alert-sticky-row">
-                <button className="ghost save-alert-button" onClick={openAlertModal}>
+                <button className="cta save-alert-button" onClick={openAlertModal}>
                   <Bell className="save-alert-icon" size={18} strokeWidth={1.8} />
                   <span className="save-alert-label-desktop">Save alert for this search</span>
                   <span className="save-alert-label-mobile">Save alert</span>
@@ -1234,7 +1234,7 @@ export default function App() {
           </section>
           <p className="listing-version">
             <span>2026 ©️ Jakub Andrzejewski</span>
-            <span>Build with Codex, Figma, Agentation, Chrome MCP</span>
+            <span>Built with Codex, Figma, Agentation, Chrome MCP</span>
           </p>
         </>
       )}
@@ -1292,7 +1292,7 @@ export default function App() {
                         Test
                       </button>
                       <button
-                        className="ghost"
+                        className="danger"
                         onClick={(event) => {
                           event.stopPropagation();
                           deleteAlert(alert.id);
@@ -1477,7 +1477,7 @@ export default function App() {
               />
             </label>
             <div className="field-row">
-              <button onClick={saveCurrentSearchAsAlert}>Save Alert</button>
+              <button className="cta" onClick={saveCurrentSearchAsAlert}>Save Alert</button>
               <button className="ghost" onClick={() => setIsAlertModalOpen(false)}>
                 Cancel
               </button>

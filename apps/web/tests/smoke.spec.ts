@@ -35,20 +35,20 @@ test('@search single-city and multi-city searches are consistent', async ({ page
   await page.goto('/');
   await page.getByPlaceholder('Search IKEA products').fill('billy');
   await page.locator('.search-button').click();
-  await expect(page.getByText(/I found 1 items/i)).toBeVisible();
+  await expect(page.getByText('Found 1 item', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /Wrocław/i }).click();
   await page.getByRole('button', { name: /Gdańsk/i }).click();
   await page.getByRole('button', { name: 'Listings' }).click();
   await page.locator('.search-button').click();
-  await expect(page.getByText(/I found 1 items/i)).toBeVisible();
+  await expect(page.getByText('Found 1 item', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /Wrocław/i }).click();
   await page.getByRole('button', { name: 'Listings' }).click();
   await page.locator('.search-button').click();
-  await expect(page.getByText(/I found 2 items/i)).toBeVisible();
+  await expect(page.getByText('Found 2 items', { exact: true })).toBeVisible();
 });
 
 test('@notification deep-link opens alerts and keeps unread increment idempotent', async ({ page }) => {
