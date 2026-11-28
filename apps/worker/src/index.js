@@ -1,3 +1,4 @@
+import { normalizeForMatch } from '../../../shared/normalize-for-match.js';
 import { buildQueryVariants, normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
 
 const json = (data, init = {}) =>
@@ -182,17 +183,6 @@ function matchesKeywords(offer, keywords) {
   const description = offer?.description || offer?.shortDescription || '';
   const textValue = `${title} ${description}`;
   return normalizedKeywords.some((keyword) => matchKeyword(textValue, keyword));
-}
-
-function normalizeForMatch(input) {
-  if (!input) return '';
-  return String(input)
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function normalizeAlertKeywords(keywords) {
@@ -790,7 +780,6 @@ export const __testables = {
   extractOffers,
   mergeUniqueOffersById,
   matchesKeywords,
-  normalizeForMatch,
   normalizeAlertKeywords,
   matchKeyword,
   resolveOfferId,

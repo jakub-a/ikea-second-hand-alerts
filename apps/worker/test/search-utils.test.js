@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeForMatch } from '../../../shared/normalize-for-match.js';
 import { buildQueryVariants, normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
 import { __testables } from '../src/index.js';
 
@@ -26,11 +27,13 @@ describe('offer extraction', () => {
   });
 });
 
-describe('notification keyword matching', () => {
+describe('normalizeForMatch', () => {
   it('normalizes diacritics and punctuation', () => {
-    expect(__testables.normalizeForMatch('Trådfri - Żarówka!')).toBe('tradfri zarowka');
+    expect(normalizeForMatch('Trådfri - Żarówka!')).toBe('tradfri zarowka');
   });
+});
 
+describe('notification keyword matching', () => {
   it('matches tradfri keyword against Trådfri text', () => {
     expect(__testables.matchKeyword('Nowa lampa TRÅDFRI', 'tradfri')).toBe(true);
   });

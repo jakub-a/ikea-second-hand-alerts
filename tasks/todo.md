@@ -66,6 +66,21 @@ Use this for medium/high-risk work where explicit planning is helpful.
   - [x] Validate in Chrome MCP and run `cd apps/web && npm run build`.
 
 ## Current Task
+- Goal: Share `normalizeForMatch` between web and worker without a behavior change.
+- Scope in: move the function into `shared/normalize-for-match.js`, import it from both apps, drop it from worker `__testables`, retarget its unit test.
+- Scope out: notification payload code and other worker matching helpers.
+- Plan:
+  - [x] Add the shared module and switch imports.
+  - [x] Point the existing diacritic/punctuation test at the shared export.
+  - [x] Run worker tests, web unit tests, web build, wrangler dry-run, and smoke tests.
+- Evidence:
+  - Tests/checks run: worker `test:all` 31 passed and `test:notifications` 27 passed; web `test:unit` 4 passed; web `vite build` succeeded; `wrangler deploy --dry-run` bundled the shared function; smoke 3 passed and notification smoke 2 passed.
+  - Behavior validation: keyword matching still uses the same NFKD + diacritic strip implementation. Web unit test still shows TRÅDFRI for the keyword tradfri. Both bundles contain the shared normalizer.
+- Review Notes:
+  - Risks: bundlers fail to resolve a path outside each app directory.
+  - Rollback: restore the local function and the web `__testables` import.
+
+## Current Task
 - Goal: Update empty-state node `23:1467` to latest Figma revision with centered content and refreshed assets.
 - Scope in: center empty-state content on both axes, add search icon row, refresh changed artwork/squiggle assets.
 - Scope out: search results states, alerts flow, worker/API logic.
