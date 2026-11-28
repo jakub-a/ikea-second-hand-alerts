@@ -1039,7 +1039,7 @@ export default function App() {
                     event.preventDefault();
                     applyKeywords();
                   }}
-                  placeholder="Enter one IKEA product name, e.g. Trådfri or Billy"
+                  placeholder="Search IKEA products"
                 />
                 <div className="search-inline-meta" aria-label="Selected stores">
                   {activeStoreIds.slice(0, 2).map((id) => {
@@ -1117,7 +1117,16 @@ export default function App() {
                   <p>How it works: Say you want to buy a specific IKEA product.</p>
                   <p>Set up an alert and get notified when it pops up in the as-is sale.</p>
                   <p>You could even save 50%! Reserve it on the IKEA website and pick up locally.</p>
-                  <p>That&apos;s it! Oh, if you just want to browse what&apos;s out there go the Ikea site ↗</p>
+                  <p>
+                    That&apos;s it! Oh, if you just want to browse what&apos;s out there.{' '}
+                    <a
+                      href="https://www.ikea.com/pl/pl/second-hand/buy-from-ikea/"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Go to the IKEA site ↗
+                    </a>
+                  </p>
                 </div>
               </div>
             )}
