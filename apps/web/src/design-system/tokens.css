@@ -56,6 +56,7 @@
 
   /* type */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-tab: 10px;
   --text-xs: 12px;
   --text-sm: 14px;
   --text-md: 16px;
@@ -101,4 +102,13 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur-fast: 120ms;
   --dur: 200ms;
+
+  /* hairline: 1 physical pixel at 2x, 1px on low DPR */
+  --border-hairline: 0.5px;
+}
+
+@media (max-resolution: 1dppx) {
+  :root {
+    --border-hairline: 1px;
+  }
 }

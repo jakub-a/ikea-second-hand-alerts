@@ -4,6 +4,7 @@ import { normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.j
 import { displayKeyword } from './display-keyword.js';
 import { Button } from './design-system/components/Button.jsx';
 import { Collapsible } from './design-system/components/Collapsible.jsx';
+import { HomeIcon, SearchIcon, SettingsIcon, TabBar } from './design-system/components/TabBar.jsx';
 import {
   NotificationNotice,
   readNotificationPermission
@@ -14,17 +15,14 @@ import { Switch } from './design-system/components/Switch.jsx';
 import {
   Armchair,
   Bell,
-  BellRing,
   Cable,
   CookingPot,
   ExternalLink,
   Lamp,
   RockingChair,
   Search,
-  SlidersHorizontal,
   Sofa,
-  Store,
-  Tag
+  Store
 } from 'lucide-react';
 
 const DEFAULT_STORE_ID = '294'; // Wroclaw (from captured request)
@@ -940,7 +938,7 @@ export default function App() {
       setKeywordsInput(nextKeywords.join(', '));
     }
     if (shouldOpenAlerts) {
-      setActiveTab('alerts');
+      setActiveTab('settings');
     } else if (nextStores.length > 0 && nextKeywords.length > 0) {
       setActiveTab('listings');
       searchWith(nextStores, nextKeywords);
@@ -1060,19 +1058,15 @@ export default function App() {
 
   return (
     <div className={`app${isListingsEmpty ? ' app-empty-listings' : ''}`}>
+      <div className="status-bar-cover" aria-hidden="true" />
       <div className="page">
-      {activeTab === 'alerts' && (
-        <header className="page-title">
-          <h1>Alerts</h1>
-          {alerts.length > 0 && (
-            <Button variant={createButtonVariant} onClick={openCreateSheet}>
-              + New alert
-            </Button>
-          )}
+      {activeTab === 'home' && (
+        <header className="page-title page-header">
+          <h1>Home</h1>
         </header>
       )}
       {activeTab === 'settings' && (
-        <header className="page-title">
+        <header className="page-title page-header">
           <h1>Settings</h1>
         </header>
       )}
@@ -1258,8 +1252,17 @@ export default function App() {
         </>
       )}
 
-      {activeTab === 'alerts' && (
+      {activeTab === 'settings' && (
         <>
+          <section className="settings-alerts" aria-labelledby="settings-alerts-heading">
+            <div className="settings-alerts-head">
+              <h2 id="settings-alerts-heading">Alerts</h2>
+              {alerts.length > 0 && (
+                <Button variant={createButtonVariant} onClick={openCreateSheet}>
+                  + New alert
+                </Button>
+              )}
+            </div>
             <NotificationNotice
               placement="alerts"
               permission={notificationPermission}
@@ -1380,11 +1383,8 @@ export default function App() {
                 </div>
               </form>
             </Sheet>
-        </>
-      )}
-
-      {activeTab === 'settings' && (
-        <div className="settings-stack">
+          </section>
+          <div className="settings-stack">
           <NotificationNotice
             placement="settings"
             permission={notificationPermission}
@@ -1449,38 +1449,26 @@ export default function App() {
             </Button>
           </Collapsible>
         </div>
+        </>
       )}
 
       {status && activeTab !== 'listings' && <p className="status">{status}</p>}
       </div>
 
-      <nav className="bottom-nav">
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'listings' ? 'nav-active' : ''}`}
-          onClick={() => setActiveTab('listings')}
-        >
-          <Tag size={16} strokeWidth={1.8} />
-          Listings
-        </button>
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'alerts' ? 'nav-active' : ''}`}
-          onClick={() => setActiveTab('alerts')}
-        >
-          <BellRing size={16} strokeWidth={1.8} />
-          Alerts
-          {hasUnreadAlerts && <span className="nav-alert-dot" aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'settings' ? 'nav-active' : ''}`}
-          onClick={() => setActiveTab('settings')}
-        >
-          <SlidersHorizontal size={16} strokeWidth={1.8} />
-          Settings
-        </button>
-      </nav>
+      <TabBar
+        activeId={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'home', label: 'Home', icon: <HomeIcon /> },
+          { id: 'listings', label: 'Search', icon: <SearchIcon /> },
+          {
+            id: 'settings',
+            label: 'Settings',
+            icon: <SettingsIcon />,
+            badge: hasUnreadAlerts ? 'dot' : undefined
+          }
+        ]}
+      />
     </div>
   );
 }

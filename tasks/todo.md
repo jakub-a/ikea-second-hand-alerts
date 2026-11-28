@@ -233,3 +233,22 @@ Use this for medium/high-risk work where explicit planning is helpful.
 - Review Notes:
   - Risks: Advanced replaces the old debug tools, so Run alert check and Debug subscription are no longer in Settings. The bundle grows by the Switch, Toggle, and Collapsible subpaths.
   - Rollback: revert this commit. No worker, secret, or deploy change.
+
+## Current Task
+- Goal: Replace the floating pill nav with an iOS-style bottom tab bar (Home, Search, Settings), move the alerts list into Settings, and keep the large title off the status bar.
+- Scope in: tab bar, tokens, safe-area header, alerts section on Settings, tests, 390px screenshots.
+- Scope out: save-search-as-alert, Home edit/delete, moving store selection, a real Home feed, worker changes, deploy.
+- Workflow: `docs/ai-debug-framework.md` (multi-file UI) and `docs/release-checklist.md` (web unit, tokens, smoke; no deploy).
+- Plan:
+  - [x] Capture the pill nav at 390px and the baseline gzip build.
+  - [x] Add the tab bar and remove the pill nav CSS.
+  - [x] Move alerts management into Settings. Home is a large-title placeholder. Default route stays Search.
+  - [x] Sticky page header with a solid background and safe-area top padding. Page padding clears the bar.
+  - [x] Unit tests, `check:tokens`, smoke. After screenshots, including a scrolled header and a badge.
+- Evidence:
+  - `npm run test:unit` 30 passed. `npm run check:tokens` passed. `npm run test:smoke` 3 passed.
+  - Vite gzip with `VITE_APP_VERSION=baseline`: JS 87.13 kB to 87.28 kB (+0.15 kB). CSS 5.10 kB to 5.38 kB (+0.28 kB).
+  - At 390px the search footer ends at y=779 and the bar starts at y=795. Scrolled Settings keeps the header at y=0.
+- Review Notes:
+  - Risks: `?tab=alerts` opens Settings, where the list now lives. The unread dot is on Settings. `theme-color` is the surface white so it matches the header.
+  - Rollback: revert this commit. No worker, secret, or deploy change.
