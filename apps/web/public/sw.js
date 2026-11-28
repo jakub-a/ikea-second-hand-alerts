@@ -85,51 +85,53 @@ self.addEventListener('push', (event) => {
   );
 });
 
+function notificationTarget(data) {
+  let url;
+  try {
+    url = new URL(data.url || '/', self.location.origin);
+  } catch (err) {
+    url = new URL('/', self.location.origin);
+  }
+  if (url.origin !== self.location.origin) return url.href;
+
+  if (data.alertId && !url.searchParams.get('tab')) {
+    url.searchParams.set('tab', 'alerts');
+  }
+  if (data.alertId && !url.searchParams.get('alertId')) {
+    url.searchParams.set('alertId', data.alertId);
+  }
+  if (Number(data.newCount) > 0 && !url.searchParams.get('newCount')) {
+    url.searchParams.set('newCount', String(Number(data.newCount)));
+  }
+  if (data.notificationId && !url.searchParams.get('notificationId')) {
+    url.searchParams.set('notificationId', data.notificationId);
+  }
+  return url.href;
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawData = event.notification.data;
   const data = typeof rawData === 'string' ? { url: rawData } : (rawData || {});
-  let target = data.url || '/';
-
-  try {
-    const url = new URL(target, self.location.origin);
-    if (data.alertId && !url.searchParams.get('tab')) {
-      url.searchParams.set('tab', 'alerts');
-    }
-    if (data.alertId && !url.searchParams.get('alertId')) {
-      url.searchParams.set('alertId', data.alertId);
-    }
-    if (Number(data.newCount) > 0 && !url.searchParams.get('newCount')) {
-      url.searchParams.set('newCount', String(Number(data.newCount)));
-    }
-    if (data.notificationId && !url.searchParams.get('notificationId')) {
-      url.searchParams.set('notificationId', data.notificationId);
-    }
-    target = `${url.pathname}${url.search}${url.hash}`;
-  } catch (err) {
-    target = '/';
-  }
+  const target = notificationTarget(data);
+  const sameOrigin = new URL(target).origin === self.location.origin;
 
   event.waitUntil(
     (async () => {
-      const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const sameOriginClient = clientList.find((client) => {
-        try {
-          return new URL(client.url).origin === self.location.origin;
-        } catch (err) {
-          return false;
-        }
-      });
-
-      if (sameOriginClient) {
-        if ('navigate' in sameOriginClient) {
-          await sameOriginClient.navigate(target);
-        }
-        if ('focus' in sameOriginClient) {
-          return sameOriginClient.focus();
+      if (sameOrigin) {
+        const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const appClient = clientList.find((client) => {
+          try {
+            return new URL(client.url).origin === self.location.origin;
+          } catch (err) {
+            return false;
+          }
+        });
+        if (appClient) {
+          if ('navigate' in appClient) await appClient.navigate(target);
+          if ('focus' in appClient) return appClient.focus();
         }
       }
-
       if (clients.openWindow) return clients.openWindow(target);
       return undefined;
     })()
