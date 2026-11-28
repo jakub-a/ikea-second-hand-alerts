@@ -3,7 +3,7 @@
   "short_name": "IKEA Alerts",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
+  "background_color": "#0058A3",
   "theme_color": "#0058A3",
   "icons": [
     {

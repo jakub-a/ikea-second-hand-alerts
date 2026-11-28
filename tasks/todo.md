@@ -132,6 +132,25 @@ Use this for medium/high-risk work where explicit planning is helpful.
   - Rollback: revert the seed-on-create commit. Existing snapshots and `seenIdsByAlert` entries stay as they are.
 
 ## Current Task
+- Goal: Design-system foundation for the web app (tokens only, no new dependencies).
+- Scope in: `apps/web` CSS tokens, migrate existing CSS onto them, dev-only `/?ds=1` gallery, CI token check, copy/yellow/caps fixes from the design direction.
+- Scope out: home redesign, worker, settings secrets, deploy config. Live search is already fixed. Max price stays removed.
+- Plan:
+  - [x] Add `tokens.css` from the mockup scale, aligned to current colors and shadows.
+  - [x] Move styles onto those tokens. Yellow only on the primary CTA. No uppercase. Minimum 12px text.
+  - [x] Dev-only token gallery and a CI check that raw colors, px font-sizes, raw shadows, and uppercase fail.
+  - [x] Run unit, smoke, notification smoke, and the token check. Record gzip size and 390px screenshots.
+- Constraints: visual refactor. Keep the plush empty state. Do not merge.
+- Evidence:
+  - `npm run check:tokens` passed, and a temporary `#ff00aa` in styles.css made it fail.
+  - Web unit 9 passed. Smoke 3 passed. Notification smoke 2 passed.
+  - `vite build` gzip: JS 68.94 kB → 68.93 kB, CSS 4.02 kB → 4.44 kB. Production bundle does not contain the design-system view.
+  - 390×844 screenshots against the live worker: billy in Wrocław (store 294) still returns 2 items. Save alert stays `#ffdb00`. Search is black, nav active is `#e6f0f9` / `#0058a3`, Delete is `#d62728` text, Cancel is plain text.
+- Review Notes:
+  - Risks: caption text that was 8–10px is now 12px, so store-id chips are slightly larger. Slate grays collapse to `#5b5b5b`.
+  - Rollback: revert this commit. No worker, secret, or deploy change.
+
+## Current Task
 - Goal: Auto-deploy the worker on push to `main` for worker-related paths.
 - Scope in: `push` path filter and a non-cancelling concurrency group on `.github/workflows/worker-deploy.yml`.
 - Scope out: changing `npm ci`, `npm run test:all`, secret put, or `npm run deploy`.

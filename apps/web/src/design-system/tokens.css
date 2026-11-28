@@ -1,0 +1,103 @@
+:root {
+  color-scheme: light;
+
+  /* brand */
+  --color-brand: #0058a3;
+  --color-brand-strong: #004f93;
+  --color-brand-tint: #e6f0f9; /* brand at about 10% on white */
+  --color-on-brand: #fff;
+  --color-on-brand-muted: #80b8e8;
+  --color-cta: #ffdb00;
+  --color-on-cta: #111;
+
+  /* surfaces + text */
+  --color-bg: #f5f5f5;
+  --color-surface: #fff;
+  --color-surface-2: #f6f6f6;
+  --color-fill: #f1f1f1;
+  --color-image: #f0f0f0;
+  --color-line: #e6e6e6;
+  --color-line-strong: #d1d1d1;
+  --color-input: #ccc;
+  --color-dashed: #c7c7c7;
+  --color-text: #111;
+  --color-text-muted: #5b5b5b;
+  --color-sale: #d62728;
+  --color-good: #0a7d3b;
+  --color-good-tint: #e5f4ea;
+  --color-warn: #7a5a00;
+  --color-warn-tint: #fff4d6;
+
+  /* translucent inks already in the UI */
+  --color-line-subtle: rgba(0, 0, 0, 0.08);
+  --color-line-faint: rgba(0, 0, 0, 0.04);
+  --color-ink-08: rgba(17, 17, 17, 0.08);
+  --color-text-faint: rgba(17, 17, 17, 0.5);
+  --color-text-soft: rgba(17, 17, 17, 0.6);
+  --color-overlay: rgba(17, 17, 17, 0.4);
+  --color-scrim: rgba(17, 17, 17, 0.7);
+  --color-on-brand-soft: rgba(255, 255, 255, 0.2);
+  --color-nav: rgba(255, 255, 255, 0.8);
+  --color-version: rgba(15, 23, 42, 0.5);
+
+  /* radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* spacing (4-pt) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* type */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+  --text-2xl: 28px;
+
+  /* shadows: the stacks styles.css already used */
+  --shadow-hero: 0 16px 28px rgba(0, 0, 0, 0.12);
+  --shadow-panel: 0 10px 24px rgba(0, 0, 0, 0.06);
+  --shadow-alert: 0 10px 24px rgba(0, 0, 0, 0.04);
+  --shadow-search: 0 2px 3px rgba(0, 0, 0, 0.04);
+  --shadow-modal: 0 18px 40px rgba(0, 0, 0, 0.2);
+  --shadow-raise:
+    0 23px 6px 0 rgba(0, 0, 0, 0),
+    0 15px 6px 0 rgba(0, 0, 0, 0.01),
+    0 8px 5px 0 rgba(0, 0, 0, 0.02),
+    0 4px 4px 0 rgba(0, 0, 0, 0.03),
+    0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  --shadow-float:
+    0 31px 9px 0 rgba(0, 0, 0, 0),
+    0 20px 8px 0 rgba(0, 0, 0, 0.01),
+    0 11px 7px 0 rgba(0, 0, 0, 0.02),
+    0 5px 5px 0 rgba(0, 0, 0, 0.03),
+    0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  --shadow-card:
+    0 0 0 1px rgba(0, 0, 0, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 4px 4px rgba(0, 0, 0, 0.03),
+    0 8px 5px rgba(0, 0, 0, 0.02),
+    0 15px 6px rgba(0, 0, 0, 0.01),
+    0 23px 6px rgba(0, 0, 0, 0);
+  --shadow-card-hover:
+    0 0 0 1px rgba(0, 0, 0, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.02),
+    0 4px 4px rgba(0, 0, 0, 0.01),
+    0 8px 5px rgba(0, 0, 0, 0),
+    0 15px 6px rgba(0, 0, 0, 0),
+    0 23px 6px rgba(0, 0, 0, 0);
+
+  /* motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+}

@@ -41,6 +41,8 @@ jobs:
           node-version: 20
       - run: npm ci
         working-directory: apps/web
+      - run: npm run check:tokens
+        working-directory: apps/web
       - run: npm run test:unit
         working-directory: apps/web
 
