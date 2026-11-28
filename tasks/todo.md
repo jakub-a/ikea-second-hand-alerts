@@ -117,6 +117,21 @@ Use this for medium/high-risk work where explicit planning is helpful.
   - Rollback: revert the workflow env and the listings error UI. The previous deploy keeps calling same-origin `/api`.
 
 ## Current Task
+- Goal: When an alert is created, record its current matches as already seen so only later offers count as new or trigger a push.
+- Scope in: client snapshot on create, worker `seenIdsByAlert` for a newly synced alert id, one regression test per side.
+- Scope out: startup check behavior beyond keeping a seed written during an in-flight check, settings, secrets, deploy config.
+- Plan:
+  - [x] Confirm the client snapshot is empty after create, and the worker's first cron counts every current match as fresh.
+  - [x] Seed the existing snapshot and `seenIdsByAlert` at creation.
+  - [x] Regression tests: N existing matches produce 0 new, and one later offer produces 1 new or 1 push.
+- Evidence:
+  - Tests/checks run: worker `npm run test:all` 34 passed and `npm run test:notifications` 30 passed. Web `npm run test:unit` 8 passed, `npm run test:smoke` 3 passed, `npm run test:smoke:notifications` 2 passed.
+  - Behavior validation: before the fix, creating a billy alert for Wrocław (store 294) and reloading showed `New items (2)` with an empty snapshot. After the fix, the same steps left unread at 0 and showed no badge. The snapshot held the two current offer ids.
+- Review Notes:
+  - Risks: a failed fetch at create time leaves the baseline unset, so the next open or cron can still count current matches as new. Syncing an alert id that is already stored does not refresh its seen ids.
+  - Rollback: revert the seed-on-create commit. Existing snapshots and `seenIdsByAlert` entries stay as they are.
+
+## Current Task
 - Goal: Auto-deploy the worker on push to `main` for worker-related paths.
 - Scope in: `push` path filter and a non-cancelling concurrency group on `.github/workflows/worker-deploy.yml`.
 - Scope out: changing `npm ci`, `npm run test:all`, secret put, or `npm run deploy`.
