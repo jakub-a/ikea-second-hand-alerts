@@ -13,7 +13,12 @@
     0 5px 5px 0 rgba(0, 0, 0, 0.03),
     0 1px 3px 0 rgba(0, 0, 0, 0.04);
   color-scheme: light;
-  font-family: "Figtree", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Floating bar footprint (12px pad + 31px item + 12px pad + 2px border + 12px offset = 69px)
+     plus a little room so the last card stays tappable, and the safe-area inset the bar
+     already adds to its own bottom padding. Content padding adds one more inset for the
+     bar's offset from the screen edge. */
+  --bottom-nav-height: calc(80px + env(safe-area-inset-bottom, 0px));
   background: #f5f5f5;
   color: #111111;
 }
@@ -1190,7 +1195,7 @@ body {
   .app {
     max-width: none;
     margin: 0;
-    padding: 0 0 calc(80px + env(safe-area-inset-bottom, 0px));
+    padding: 0 0 calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
     gap: 0;
   }
 
@@ -1203,7 +1208,7 @@ body {
   }
 
   .listing-shell {
-    min-height: calc(100dvh - 80px - env(safe-area-inset-bottom, 0px));
+    min-height: calc(100dvh - var(--bottom-nav-height) - env(safe-area-inset-bottom, 0px));
     padding: 0;
   }
 
@@ -1218,6 +1223,10 @@ body {
 
   .hero-icons {
     display: none;
+  }
+
+  .field-row--compact .search-input {
+    padding-left: 8px;
   }
 
   .search-header-row {

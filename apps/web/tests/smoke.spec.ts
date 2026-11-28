@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 
 test('@search single-city and multi-city searches are consistent', async ({ page }) => {
   await page.goto('/');
-  await page.getByPlaceholder(/Enter one IKEA product name/i).fill('billy');
+  await page.getByPlaceholder('Search IKEA products').fill('billy');
   await page.locator('.search-button').click();
   await expect(page.getByText(/I found 1 items/i)).toBeVisible();
 
