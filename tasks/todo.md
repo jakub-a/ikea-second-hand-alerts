@@ -179,3 +179,21 @@ Use this for medium/high-risk work where explicit planning is helpful.
 - Review Notes:
   - Risks: subscribe on the live site starts working only after this worker and the Pages build are both deployed. Until the worker deploy, `/api/meta` has no `publicKey`, so the new web code reports that the key is missing.
   - Rollback: revert the meta field and the web fallback. A build that still sets `VITE_VAPID_PUBLIC_KEY` keeps using that value.
+
+## Current Task
+- Goal: A create-alert button and sheet on the Alerts tab, plus Button and Sheet as the first design-system components.
+- Scope in: `@base-ui/react` Dialog, token-only Button and Sheet, Alerts header and empty state, shared save path with the listings one-tap save, highlight, unit tests, dev `/ds=1` specimens.
+- Scope out: worker, settings, secrets, deploy config, condition filter, max price, store chips, live match count, toast.
+- Plan:
+  - [x] Measure production JS gzip, add `@base-ui/react` (React 18, date-fns optional), stop if the delta exceeds 25 KB gzip.
+  - [x] Add Button and Sheet and show them on `/ds=1`.
+  - [x] Alerts header, empty state, sheet, shared seeded save, highlight.
+  - [x] Behavior tests, unit, smoke, notification smoke, `check:tokens`.
+  - [x] Screenshots at 390 and 1280 against the live worker.
+- Evidence:
+  - `vite build` JS gzip 56.59 KB to 78.05 KB (+21.46 KB) with `VITE_APP_VERSION=bundle-measure`. No `date-fns` in the lockfile. React 18.3.1.
+  - Web unit 13 passed. Smoke 3 passed. Notification smoke 2 passed. `check:tokens` passed. Worker not changed, so worker tests were not run locally.
+  - Live save of `kallax` wrote a snapshot id from the worker (`117614922426709940`). Highlight at 409 ms was `rgb(237, 244, 251)`.
+- Review Notes:
+  - Risks: the sheet adds about 21 KB gzip. The highlight uses `linear` because `--ease` finishes the fade in the first fraction of 1.5s.
+  - Rollback: revert this commit. No worker, secret, or deploy change.

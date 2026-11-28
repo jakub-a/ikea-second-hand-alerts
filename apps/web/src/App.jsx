@@ -1,6 +1,8 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { normalizeForMatch } from '../../../shared/normalize-for-match.js';
 import { normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
+import { Button } from './design-system/components/Button.jsx';
+import { Sheet, SheetClose } from './design-system/components/Sheet.jsx';
 import {
   Armchair,
   Bell,
@@ -431,6 +433,43 @@ async function syncAlertsToServer(alerts) {
   });
 }
 
+function PlushEmptyArtwork() {
+  return (
+    <div className="listing-empty-artwork" data-node-id="23:1513">
+      <img
+        className="listing-empty-main-image"
+        src={EMPTY_STATE_ARTWORK_SRC}
+        alt=""
+        aria-hidden="true"
+      />
+      <img
+        className="listing-empty-squiggle listing-empty-squiggle-top-left"
+        src={EMPTY_STATE_SQUIGGLE_TOP_LEFT_SRC}
+        alt=""
+        aria-hidden="true"
+      />
+      <img
+        className="listing-empty-squiggle listing-empty-squiggle-left"
+        src={EMPTY_STATE_SQUIGGLE_LEFT_SRC}
+        alt=""
+        aria-hidden="true"
+      />
+      <img
+        className="listing-empty-squiggle listing-empty-squiggle-right"
+        src={EMPTY_STATE_SQUIGGLE_RIGHT_SRC}
+        alt=""
+        aria-hidden="true"
+      />
+      <img
+        className="listing-empty-squiggle listing-empty-squiggle-small"
+        src={EMPTY_STATE_SQUIGGLE_SMALL_SRC}
+        alt=""
+        aria-hidden="true"
+      />
+    </div>
+  );
+}
+
 function createHoldHandler({ onComplete }) {
   let timer = null;
   let start = 0;
@@ -519,12 +558,15 @@ export default function App() {
   const [debugEnabled, setDebugEnabled] = useState(loadDebugFlag());
   const [notificationsEnabled, setNotificationsEnabled] = useState(loadNotificationFlag());
   const [lastSearch, setLastSearch] = useState(null);
-  const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
-  const [alertNameInput, setAlertNameInput] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [hunt, setHunt] = useState('');
+  const [freshAlertId, setFreshAlertId] = useState(null);
   const [workerMeta, setWorkerMeta] = useState({ versionId: 'unknown' });
   const userToggledNotificationsRef = useRef(false);
   const handledNotificationsRef = useRef(loadHandledNotificationIds());
   const didRunStartupNewnessCheckRef = useRef(false);
+  const creatingRef = useRef(false);
+  const huntRef = useRef(null);
   const appAndWorkerVersion = `App ${APP_VERSION} · Worker ${workerMeta.versionId}`;
   const isListingsEmpty = activeTab === 'listings' && !lastSearch;
 
@@ -938,53 +980,84 @@ export default function App() {
     setDidInitFromUrl(true);
   }, [alerts, applyAlertBadgeIncrement, didInitFromUrl]);
 
-  const openAlertModal = () => {
-    if (activeStoreIds.length === 0) {
-      setStatus('Select at least one store.');
-      return;
-    }
-    if (keywords.length === 0) {
-      setStatus('Add at least one keyword before saving an alert.');
-      return;
-    }
-    setAlertNameInput(keywords[0] || '');
-    setIsAlertModalOpen(true);
+  const openCreateSheet = () => {
+    setHunt('');
+    setCreateOpen(true);
   };
 
-  const saveCurrentSearchAsAlert = async () => {
-    const name = alertNameInput.trim();
-    if (!name) {
+  const createAlert = async ({ name, keywords: alertKeywords, storeIds }) => {
+    const trimmed = name.trim();
+    if (!trimmed) {
       setStatus('Give the alert a name.');
-      return;
+      return null;
     }
+    if (storeIds.length === 0) {
+      setStatus('Select at least one store.');
+      return null;
+    }
+    if (alertKeywords.length === 0) {
+      setStatus('Add at least one keyword before saving an alert.');
+      return null;
+    }
+    if (creatingRef.current) return null;
+    creatingRef.current = true;
     const id = crypto.randomUUID();
-    const next = [
-      ...alerts,
-      {
-        id,
-        name,
-        keywords,
-        storeIds: activeStoreIds,
-        active: true,
-        unreadCount: 0,
-        hasNewItems: false
-      }
-    ];
-    setAlerts(next);
-    saveAlertsToStorage(next);
-    syncAlertsToServer(next);
-    let createdStatus = 'Alert created.';
+    const alert = {
+      id,
+      name: trimmed,
+      keywords: alertKeywords,
+      storeIds,
+      active: true,
+      unreadCount: 0,
+      hasNewItems: false
+    };
     try {
-      const data = await fetchOffers(activeStoreIds.join(','), normalizeQuery(keywords.join(' ')));
-      const snapshot = loadAlertOfferSnapshot();
-      snapshot[id] = snapshotIdsFromOffers(data);
-      saveAlertOfferSnapshot(snapshot);
-    } catch (err) {
-      createdStatus = 'Alert created. Current matches could not be marked as seen.';
+      const next = [alert, ...alerts];
+      setAlerts(next);
+      saveAlertsToStorage(next);
+      syncAlertsToServer(next);
+      try {
+        const data = await fetchOffers(storeIds.join(','), normalizeQuery(alertKeywords.join(' ')));
+        const snapshot = loadAlertOfferSnapshot();
+        snapshot[id] = snapshotIdsFromOffers(data);
+        saveAlertOfferSnapshot(snapshot);
+      } catch (err) {
+        setStatus('Alert created. Current matches could not be marked as seen.');
+      }
+      return id;
+    } finally {
+      creatingRef.current = false;
     }
-    setStatus(createdStatus);
-    setIsAlertModalOpen(false);
   };
+
+  const saveListingSearch = () => {
+    createAlert({
+      name: keywords[0] || '',
+      keywords,
+      storeIds: activeStoreIds
+    });
+  };
+
+  const saveSheetAlert = async (event) => {
+    event.preventDefault();
+    const name = hunt.trim();
+    if (!name) return;
+    const id = await createAlert({
+      name,
+      keywords: [name],
+      storeIds: activeStoreIds
+    });
+    if (!id) return;
+    setHunt('');
+    setFreshAlertId(id);
+    setCreateOpen(false);
+  };
+
+  const selectedStoreNames = activeStoreIds.map((id) => storeLabelFor(id));
+  const storesLine = selectedStoreNames.length
+    ? `In ${selectedStoreNames.join(', ')} · change in Settings`
+    : 'Choose stores in Settings';
+  const createButtonVariant = createOpen ? 'secondary' : 'primary';
 
   const toggleAlert = (alertId) => {
     const next = alerts.map((alert) =>
@@ -1011,10 +1084,14 @@ export default function App() {
   return (
     <div className={`app${isListingsEmpty ? ' app-empty-listings' : ''}`}>
       {activeTab === 'alerts' && (
-        <div className="page-title">
+        <header className="page-title">
           <h1>Alerts</h1>
-          <span className="version">{appAndWorkerVersion}</span>
-        </div>
+          {alerts.length > 0 && (
+            <Button variant={createButtonVariant} onClick={openCreateSheet}>
+              + New alert
+            </Button>
+          )}
+        </header>
       )}
       {activeTab === 'settings' && (
         <div className="page-title">
@@ -1098,38 +1175,7 @@ export default function App() {
                     Search for something in a store nearby
                   </p>
                 </div>
-                <div className="listing-empty-artwork" data-node-id="23:1513">
-                  <img
-                    className="listing-empty-main-image"
-                    src={EMPTY_STATE_ARTWORK_SRC}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                  <img
-                    className="listing-empty-squiggle listing-empty-squiggle-top-left"
-                    src={EMPTY_STATE_SQUIGGLE_TOP_LEFT_SRC}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                  <img
-                    className="listing-empty-squiggle listing-empty-squiggle-left"
-                    src={EMPTY_STATE_SQUIGGLE_LEFT_SRC}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                  <img
-                    className="listing-empty-squiggle listing-empty-squiggle-right"
-                    src={EMPTY_STATE_SQUIGGLE_RIGHT_SRC}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                  <img
-                    className="listing-empty-squiggle listing-empty-squiggle-small"
-                    src={EMPTY_STATE_SQUIGGLE_SMALL_SRC}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                </div>
+                <PlushEmptyArtwork />
                 <div className="listing-empty-help" data-node-id="24:1523">
                   <p>How it works: Say you want to buy a specific IKEA product.</p>
                   <p>Set up an alert and get notified when it pops up in the as-is sale.</p>
@@ -1157,7 +1203,7 @@ export default function App() {
                 </h4>
               </div>
               <div className="save-alert-row save-alert-sticky-row">
-                <button className="cta save-alert-button" onClick={openAlertModal}>
+                <button className="cta save-alert-button" onClick={saveListingSearch}>
                   <Bell className="save-alert-icon" size={18} strokeWidth={1.8} />
                   <span className="save-alert-label-desktop">Save alert for this search</span>
                   <span className="save-alert-label-mobile">Save alert</span>
@@ -1237,15 +1283,25 @@ export default function App() {
 
       {activeTab === 'alerts' && (
         <>
-            <div className="results-header">
-              <span>{alerts.length} total</span>
-            </div>
-            {alerts.length === 0 && <p className="helper">No alerts yet.</p>}
-            <div className="alert-list">
+            {alerts.length === 0 ? (
+              <div className="alerts-empty">
+                <PlushEmptyArtwork />
+                <h2>No alerts yet</h2>
+                <p>Create one and we'll do the checking.</p>
+                <Button variant={createButtonVariant} onClick={openCreateSheet}>
+                  + New alert
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="results-header">
+                  <span>{alerts.length} total</span>
+                </div>
+                <div className="alert-list">
               {alerts.map((alert) => (
                 <div
                   key={alert.id}
-                  className="alert-card"
+                  className={`alert-card${alert.id === freshAlertId ? ' alert-card-fresh' : ''}`}
                   role="button"
                   tabIndex={0}
                   onClick={() => openAlertInListings(alert)}
@@ -1300,8 +1356,45 @@ export default function App() {
                   </div>
                 </div>
               ))}
-            </div>
-          
+                </div>
+              </>
+            )}
+            <Sheet
+              open={createOpen}
+              onOpenChange={setCreateOpen}
+              title="New alert"
+              initialFocus={huntRef}
+            >
+              <form className="sheet-form" onSubmit={saveSheetAlert}>
+                <label className="sheet-label">
+                  What are you hunting?
+                  <input
+                    ref={huntRef}
+                    value={hunt}
+                    onChange={(event) => setHunt(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      if (!hunt.trim()) return;
+                      event.currentTarget.form?.requestSubmit();
+                    }}
+                    placeholder="Billy, Kallax, Trådfri…"
+                  />
+                </label>
+                <p className="sheet-stores">{storesLine}</p>
+                <div className="sheet-footer">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className="ds-button-block"
+                    disabled={!hunt.trim()}
+                  >
+                    Save alert
+                  </Button>
+                  <SheetClose>Cancel</SheetClose>
+                </div>
+              </form>
+            </Sheet>
         </>
       )}
 
@@ -1457,29 +1550,6 @@ export default function App() {
             </>
           )}
         </>
-      )}
-
-      {isAlertModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal">
-            <h2>Create Alert</h2>
-            <p className="helper">Name this alert for easy access later.</p>
-            <label>
-              Alert name
-              <input
-                value={alertNameInput}
-                onChange={(e) => setAlertNameInput(e.target.value)}
-                placeholder="e.g. Kitchen cabinets"
-              />
-            </label>
-            <div className="field-row">
-              <button className="cta" onClick={saveCurrentSearchAsAlert}>Save Alert</button>
-              <button className="ghost" onClick={() => setIsAlertModalOpen(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {status && activeTab !== 'listings' && <p className="status">{status}</p>}

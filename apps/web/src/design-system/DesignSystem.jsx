@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { Button } from './components/Button.jsx';
+import { Sheet, SheetClose } from './components/Sheet.jsx';
 import './design-system.css';
 
 const GROUPS = [
@@ -150,13 +152,37 @@ const RENDER = {
 
 export default function DesignSystem() {
   const tokens = useTokens();
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   return (
     <main className="ds">
       <header>
         <h1>Design system</h1>
-        <p className="ds-note">Tokens from tokens.css. Component specimens can be added as further sections.</p>
+        <p className="ds-note">Tokens, buttons, and the sheet.</p>
       </header>
+      <section id="button">
+        <h2>Button</h2>
+        <div className="ds-components">
+          <Button variant="primary">Primary</Button>
+          <Button variant="secondary">Secondary</Button>
+          <Button variant="ghost">Ghost</Button>
+        </div>
+      </section>
+      <section id="sheet">
+        <h2>Sheet</h2>
+        <Button variant="secondary" onClick={() => setSheetOpen(true)}>
+          Open sheet
+        </Button>
+        <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title="Sheet">
+          <p className="ds-note">Bottom sheet under 600px. Centered dialog from 600px.</p>
+          <div className="sheet-footer">
+            <Button variant="primary" className="ds-button-block">
+              Save alert
+            </Button>
+            <SheetClose>Cancel</SheetClose>
+          </div>
+        </Sheet>
+      </section>
       {GROUPS.map((group) => {
         const items = tokens.filter((token) => group.test(token.name));
         const Section = RENDER[group.id];
