@@ -171,7 +171,7 @@ describe('App', () => {
     );
 
     render(<App />);
-    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+    fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -198,7 +198,7 @@ describe('App', () => {
     );
 
     render(<App />);
-    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+    fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -227,7 +227,7 @@ describe('App', () => {
     );
 
     render(<App />);
-    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+    fireEvent.change(screen.getByPlaceholderText('Search IKEA products'), {
       target: { value: 'billy' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
