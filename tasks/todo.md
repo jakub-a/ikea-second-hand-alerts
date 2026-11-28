@@ -98,3 +98,18 @@ Use this for medium/high-risk work where explicit planning is helpful.
   - [x] One fresh offer: payload url is the IKEA as-is listing. Several: existing alert deep link.
   - [x] Click handler closes the notification, focuses and navigates an open app window, otherwise `clients.openWindow`.
   - [x] Worker payload test, service-worker click test, then worker, web unit, build, and smoke checks.
+
+## Current Task
+- Goal: Auto-deploy the worker on push to `main` for worker-related paths.
+- Scope in: `push` path filter and a non-cancelling concurrency group on `.github/workflows/worker-deploy.yml`.
+- Scope out: changing `npm ci`, `npm run test:all`, secret put, or `npm run deploy`.
+- Plan:
+  - [x] Add the `push` trigger and `concurrency` group.
+  - [x] Parse the workflow YAML and run actionlint.
+  - [x] Open a PR against `main` and leave it unmerged.
+- Evidence:
+  - actionlint v1.7.12 on `.github/workflows/worker-deploy.yml` exited 0 with no findings.
+  - PyYAML load confirmed `push` on `main` with the five path filters, `workflow_dispatch`, concurrency group `worker-deploy`, and `cancel-in-progress: false`. Existing steps remain `npm ci`, `npm run test:all`, secret put, and `npm run deploy`.
+- Review Notes:
+  - Risks: a push that touches a listed path deploys production. Queued runs still deploy in order because in-progress runs are not cancelled.
+  - Rollback: revert this workflow change. Manual `workflow_dispatch` remains available.
