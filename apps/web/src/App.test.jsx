@@ -1,9 +1,20 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App.jsx';
 
+function jsonResponse(body, ok = true) {
+  return {
+    ok,
+    json: async () => body
+  };
+}
+
 describe('App', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal(
@@ -20,5 +31,133 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Listings' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'IKEA As-Is Watch' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
+  });
+
+  it('shows TRÅDFRI when the keyword is tradfri', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (String(url).includes('/api/items')) {
+          return jsonResponse({
+            content: [
+              {
+                id: 'offer-tradfri',
+                title: 'TRÅDFRI',
+                description: 'LED bulb',
+                storeId: '294'
+              }
+            ]
+          });
+        }
+        return jsonResponse({}, false);
+      })
+    );
+
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText('Enter one IKEA product name, e.g. Trådfri or Billy'), {
+      target: { value: 'tradfri' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByRole('link', { name: 'Open TRÅDFRI on IKEA' })).toBeInTheDocument();
+  });
+
+  it('keeps a failed alert snapshot so the next load does not badge its current items', async () => {
+    const snapshotKey = 'ikea-alert-offer-snapshot-v1';
+    localStorage.setItem(
+      'ikea-alerts',
+      JSON.stringify([
+        {
+          id: 'alert-a',
+          name: 'Lamp',
+          active: true,
+          storeIds: ['294'],
+          keywords: ['lamp'],
+          unreadCount: 0,
+          hasNewItems: false
+        },
+        {
+          id: 'alert-b',
+          name: 'Shelf',
+          active: true,
+          storeIds: ['203'],
+          keywords: ['billy'],
+          unreadCount: 0,
+          hasNewItems: false
+        }
+      ])
+    );
+    localStorage.setItem(
+      snapshotKey,
+      JSON.stringify({
+        'alert-a': ['lamp-1'],
+        'alert-b': ['billy-1']
+      })
+    );
+
+    let shelfFetchFails = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const href = String(url);
+        if (!href.includes('/api/items')) return jsonResponse({}, false);
+        const storeIds = new URL(href, 'http://localhost').searchParams.get('storeIds');
+        if (storeIds === '203') {
+          if (shelfFetchFails) return jsonResponse({}, false);
+          return jsonResponse({
+            content: [{ id: 'billy-1', title: 'BILLY', storeId: '203' }]
+          });
+        }
+        return jsonResponse({
+          content: [
+            { id: 'lamp-1', title: 'Lamp', storeId: '294' },
+            { id: 'lamp-2', title: 'Lamp new', storeId: '294' }
+          ]
+        });
+      })
+    );
+
+    const first = render(<App />);
+    await waitFor(() => {
+      const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
+      expect(snapshot['alert-a']).toEqual(['lamp-1', 'lamp-2']);
+    });
+    expect(JSON.parse(localStorage.getItem(snapshotKey))['alert-b']).toEqual(['billy-1']);
+    first.unmount();
+
+    shelfFetchFails = false;
+    const saved = JSON.parse(localStorage.getItem(snapshotKey));
+    saved['alert-a'] = ['lamp-1', 'lamp-2', 'marker'];
+    localStorage.setItem(snapshotKey, JSON.stringify(saved));
+
+    render(<App />);
+    await waitFor(() => {
+      const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
+      expect(snapshot['alert-a']).toEqual(['lamp-1', 'lamp-2']);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(screen.getByRole('heading', { name: 'Shelf' }).closest('.alert-card')).not.toHaveTextContent(
+      'New items'
+    );
+  });
+
+  it('runs an alert check without the forced endpoint', async () => {
+    localStorage.setItem('ikea-debug-mode', 'true');
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+
+    expect(screen.queryByRole('button', { name: 'Run Alert Check (Force)' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Run Alert Check' }));
+
+    await waitFor(() => {
+      const runCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/run-alerts'));
+      expect(runCall).toBeTruthy();
+      expect(String(runCall[0])).toBe('/api/run-alerts');
+      expect(runCall[1]).toMatchObject({ method: 'POST' });
+    });
+    expect(screen.getByText('Alert check triggered.')).toBeInTheDocument();
   });
 });

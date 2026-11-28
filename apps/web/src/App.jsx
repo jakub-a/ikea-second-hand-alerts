@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
+import { __testables } from '../../worker/src/index.js';
 import { Agentation } from 'agentation';
 import {
   Armchair,
@@ -16,6 +17,8 @@ import {
   Store,
   Tag
 } from 'lucide-react';
+
+const normalizeForMatch = __testables.normalizeForMatch;
 
 const DEFAULT_STORE_ID = '294'; // Wroclaw (from captured request)
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || 'dev';
@@ -348,9 +351,8 @@ async function sendTestNotification() {
   return data?.status || 'ok';
 }
 
-async function runAlertCheckNow(force = false) {
-  const url = force ? `${API_BASE}/api/run-alerts?force=1` : `${API_BASE}/api/run-alerts`;
-  const res = await fetch(url, {
+async function runAlertCheckNow() {
+  const res = await fetch(`${API_BASE}/api/run-alerts`, {
     method: 'POST'
   });
   if (!res.ok) throw new Error('Failed to run alert check.');
@@ -504,8 +506,8 @@ export default function App() {
   const filteredOffers = useMemo(() => {
     if (keywords.length === 0) return offers;
     return offers.filter((offer) => {
-      const text = `${offer.title} ${offer.description}`.toLowerCase();
-      return keywords.some((keyword) => text.includes(keyword.toLowerCase()));
+      const text = normalizeForMatch(`${offer.title} ${offer.description}`);
+      return keywords.some((keyword) => text.includes(normalizeForMatch(keyword)));
     });
   }, [offers, keywords]);
 
@@ -746,7 +748,7 @@ export default function App() {
     let cancelled = false;
     const runStartupDiffCheck = async () => {
       const previousSnapshot = loadAlertOfferSnapshot();
-      const nextSnapshot = {};
+      const nextSnapshot = { ...previousSnapshot };
       const alertResults = await Promise.all(
         activeAlerts.map(async (alert) => {
           try {
@@ -1351,20 +1353,6 @@ export default function App() {
                     }}
                   >
                     Run Alert Check
-                  </button>
-                  <button
-                    className="subtle"
-                    onClick={async () => {
-                      try {
-                        setStatus('');
-                        await runAlertCheckNow(true);
-                        setStatus('Forced alert check triggered.');
-                      } catch (err) {
-                        setStatus(err.message || 'Failed to run alert check.');
-                      }
-                    }}
-                  >
-                    Run Alert Check (Force)
                   </button>
                   <button
                     className="subtle"
