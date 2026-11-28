@@ -1,0 +1,40 @@
+name: Deploy Worker
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: Cloudflare
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm ci
+        working-directory: apps/worker
+
+      - run: npm run test:all
+        working-directory: apps/worker
+
+      - name: Set RUN_ALERTS_SECRET
+        working-directory: apps/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RUN_ALERTS_SECRET: ${{ secrets.RUN_ALERTS_SECRET }}
+        run: |
+          if [ -z "${RUN_ALERTS_SECRET//[[:space:]]/}" ]; then
+            echo "::error::Repository secret RUN_ALERTS_SECRET is empty or unset. Refusing to set an empty worker secret."
+            exit 1
+          fi
+          echo "$RUN_ALERTS_SECRET" | npx wrangler secret put RUN_ALERTS_SECRET
+
+      - run: npm run deploy
+        working-directory: apps/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
