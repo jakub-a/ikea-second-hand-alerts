@@ -8,6 +8,10 @@ on:
 jobs:
   canary:
     runs-on: ubuntu-latest
+    # Non-blocking on purpose: POST /api/run-alerts?dryRun=1 still searches the live
+    # IKEA circular API (web-api.ikea.com via the deployed worker). An upstream
+    # outage or rate limit is not a defect in this repo, so a red canary must not
+    # fail the workflow.
     continue-on-error: true
     env:
       WORKER_BASE_URL: https://ikea-second-hand-alerts.ikea-second-hand-alerts.workers.dev
