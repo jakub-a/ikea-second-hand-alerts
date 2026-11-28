@@ -28,6 +28,7 @@
 
 1. Worker:
    - `cd apps/worker && npm run deploy`
+   - Or dispatch **Deploy Worker** (`.github/workflows/worker-deploy.yml`) from GitHub Actions, including the iOS app. It is `workflow_dispatch` only: `npm run test:all`, set worker secret `RUN_ALERTS_SECRET`, then `npm run deploy`. It is available to dispatch after this file is on the default branch.
 2. Web:
    - `cd apps/web && npm run build`
    - `cd apps/web && npx wrangler pages deploy dist --project-name ikea-second-hand-alerts-web`
