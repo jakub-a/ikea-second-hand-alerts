@@ -130,3 +130,18 @@ Use this for medium/high-risk work where explicit planning is helpful.
 - Review Notes:
   - Risks: a push that touches a listed path deploys production. Queued runs still deploy in order because in-progress runs are not cancelled.
   - Rollback: revert this workflow change. Manual `workflow_dispatch` remains available.
+
+## Current Task
+- Goal: Serve the VAPID public key from the worker so live push subscribe works without a Pages build secret.
+- Scope in: `publicKey` on `GET /api/meta`; web uses `VITE_VAPID_PUBLIC_KEY` when set, otherwise that field before subscribing.
+- Scope out: workflow changes, secret changes, and any exposure of `VAPID_PRIVATE_KEY`.
+- Plan:
+  - [x] Add `publicKey` to the existing meta response.
+  - [x] Resolve the key in the web subscribe path and error only when both sources are missing.
+  - [x] Cover the worker response and the web fallback, then run worker, unit, and smoke tests.
+- Evidence:
+  - Tests/checks run: worker `npm run test:all` 34 passed; web `npm run test:unit` 9 passed; smoke 3 passed; notification smoke 2 passed.
+  - Behavior validation: `GET /api/meta` returns `versionId` and `publicKey` and the body does not contain the private key. With no build variable, subscribe uses the worker key. With neither source, the settings status explains that push alerts are unavailable.
+- Review Notes:
+  - Risks: subscribe on the live site starts working only after this worker and the Pages build are both deployed. Until the worker deploy, `/api/meta` has no `publicKey`, so the new web code reports that the key is missing.
+  - Rollback: revert the meta field and the web fallback. A build that still sets `VITE_VAPID_PUBLIC_KEY` keeps using that value.

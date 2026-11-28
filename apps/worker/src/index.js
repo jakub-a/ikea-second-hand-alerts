@@ -818,7 +818,13 @@ export default {
     }
 
     if (url.pathname === '/api/meta' && request.method === 'GET') {
-      return json({ versionId: env.WORKER_VERSION_ID || 'unknown' }, { headers: corsHeaders });
+      return json(
+        {
+          versionId: env.WORKER_VERSION_ID || 'unknown',
+          publicKey: env.VAPID_PUBLIC_KEY || null
+        },
+        { headers: corsHeaders }
+      );
     }
 
     if (url.pathname === '/api/test-alert' && request.method === 'POST') {
