@@ -234,4 +234,90 @@ describe('App', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Search returned a non-JSON response.');
   });
+
+  describe('VAPID public key fallback', () => {
+    const publicKey = 'dGVzdC1wdWJsaWMta2V5';
+
+    function decodePublicKey(value) {
+      const padding = '='.repeat((4 - (value.length % 4)) % 4);
+      const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const raw = window.atob(base64);
+      return Array.from(raw, (char) => char.charCodeAt(0));
+    }
+
+    function installPush(subscribe) {
+      vi.stubGlobal('Notification', {
+        permission: 'granted',
+        requestPermission: vi.fn(async () => 'granted')
+      });
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: {
+          ready: Promise.resolve({
+            pushManager: {
+              subscribe,
+              getSubscription: async () => null
+            }
+          }),
+          addEventListener() {},
+          removeEventListener() {}
+        }
+      });
+    }
+
+    afterEach(() => {
+      cleanup();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      delete navigator.serviceWorker;
+    });
+
+    it('subscribes with the worker public key when the build variable is missing', async () => {
+      vi.stubEnv('VITE_VAPID_PUBLIC_KEY', '');
+      const subscribe = vi.fn(async () => ({ endpoint: 'https://push.example/sub' }));
+      installPush(subscribe);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url) => {
+          const href = String(url);
+          if (href.includes('/api/meta')) return jsonResponse({ versionId: 'test', publicKey });
+          if (href.includes('/api/subscribe') || href.includes('/api/alerts')) return jsonResponse({ ok: true });
+          return jsonResponse({}, false);
+        })
+      );
+
+      render(<App />);
+
+      await waitFor(() => {
+        expect(subscribe).toHaveBeenCalledTimes(1);
+      });
+      expect(Array.from(subscribe.mock.calls[0][0].applicationServerKey)).toEqual(decodePublicKey(publicKey));
+      expect(subscribe.mock.calls[0][0].userVisibleOnly).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      expect(screen.getByText('Push alerts enabled.')).toBeInTheDocument();
+    });
+
+    it('shows an error when the build variable and the worker both omit the key', async () => {
+      vi.stubEnv('VITE_VAPID_PUBLIC_KEY', '');
+      const subscribe = vi.fn();
+      installPush(subscribe);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url) => {
+          if (String(url).includes('/api/meta')) return jsonResponse({ versionId: 'test', publicKey: null });
+          return jsonResponse({}, false);
+        })
+      );
+
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+
+      expect(
+        await screen.findByText(
+          'Push alerts are unavailable. No VAPID public key was set for the app or returned by the worker.'
+        )
+      ).toBeInTheDocument();
+      expect(subscribe).not.toHaveBeenCalled();
+    });
+  });
 });

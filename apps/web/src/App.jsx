@@ -296,12 +296,30 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
+async function resolveVapidPublicKey() {
+  const fromBuild = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+  if (fromBuild) return fromBuild;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/meta`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.publicKey) return data.publicKey;
+    }
+  } catch (err) {
+    // Ignore fetch failures and report a missing key below.
+  }
+
+  throw new Error(
+    'Push alerts are unavailable. No VAPID public key was set for the app or returned by the worker.'
+  );
+}
+
 async function subscribeToPush({ keywords, storeIds }) {
   if (!('serviceWorker' in navigator)) throw new Error('Service workers not supported');
   const registration = await navigator.serviceWorker.ready;
   if (!registration?.pushManager) throw new Error('Push not supported on this device');
-  const vapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
-  if (!vapidKey) throw new Error('Missing VITE_VAPID_PUBLIC_KEY');
+  const vapidKey = await resolveVapidPublicKey();
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidKey)
