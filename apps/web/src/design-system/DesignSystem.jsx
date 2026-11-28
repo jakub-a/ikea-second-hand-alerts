@@ -1,7 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Button } from './components/Button.jsx';
+import { Collapsible } from './components/Collapsible.jsx';
+import { NotificationNotice } from './components/NotificationNotice.jsx';
 import { Sheet, SheetClose } from './components/Sheet.jsx';
+import { StoreToggleGroup } from './components/StoreToggleGroup.jsx';
+import { Switch } from './components/Switch.jsx';
 import './design-system.css';
+
+const SAMPLE_STORES = [
+  { id: '294', label: 'Wrocław' },
+  { id: '203', label: 'Gdańsk' },
+  { id: '204', label: 'Kraków' }
+];
 
 const GROUPS = [
   { id: 'color', title: 'Color', test: (name) => name.startsWith('--color-') },
@@ -153,12 +163,13 @@ const RENDER = {
 export default function DesignSystem() {
   const tokens = useTokens();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [sampleStores, setSampleStores] = useState(['294']);
 
   return (
     <main className="ds">
       <header>
         <h1>Design system</h1>
-        <p className="ds-note">Tokens, buttons, and the sheet.</p>
+        <p className="ds-note">Tokens and components.</p>
       </header>
       <section id="button">
         <h2>Button</h2>
@@ -182,6 +193,34 @@ export default function DesignSystem() {
             <SheetClose>Cancel</SheetClose>
           </div>
         </Sheet>
+      </section>
+      <section id="switch">
+        <h2>Switch</h2>
+        <div className="ds-components">
+          <Switch defaultChecked aria-label="On" />
+          <Switch aria-label="Off" />
+          <Switch disabled aria-label="Disabled" />
+        </div>
+      </section>
+      <section id="toggle-group">
+        <h2>Toggle group</h2>
+        <StoreToggleGroup stores={SAMPLE_STORES} value={sampleStores} onValueChange={setSampleStores} />
+      </section>
+      <section id="collapsible">
+        <h2>Collapsible</h2>
+        <Collapsible title="Advanced">
+          <p className="ds-note">Collapsed until opened.</p>
+        </Collapsible>
+      </section>
+      <section id="notice">
+        <h2>Notification notice</h2>
+        <div className="ds-stack">
+          <NotificationNotice permission="default" activeAlertCount={1} onTurnOn={() => {}} />
+          <NotificationNotice permission="denied" activeAlertCount={1} />
+          <NotificationNotice permission="unsupported" activeAlertCount={1} />
+          <NotificationNotice permission="ios" activeAlertCount={1} />
+          <NotificationNotice placement="settings" permission="granted" enabled onEnabledChange={() => {}} />
+        </div>
       </section>
       {GROUPS.map((group) => {
         const items = tokens.filter((token) => group.test(token.name));

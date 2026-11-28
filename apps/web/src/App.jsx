@@ -1,8 +1,16 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { normalizeForMatch } from '../../../shared/normalize-for-match.js';
 import { normalizeQuery, parseStoreIdList } from '../../../shared/search-utils.js';
+import { displayKeyword } from './display-keyword.js';
 import { Button } from './design-system/components/Button.jsx';
+import { Collapsible } from './design-system/components/Collapsible.jsx';
+import {
+  NotificationNotice,
+  readNotificationPermission
+} from './design-system/components/NotificationNotice.jsx';
 import { Sheet, SheetClose } from './design-system/components/Sheet.jsx';
+import { StoreToggleGroup } from './design-system/components/StoreToggleGroup.jsx';
+import { Switch } from './design-system/components/Switch.jsx';
 import {
   Armchair,
   Bell,
@@ -383,13 +391,6 @@ async function sendTestNotification() {
   return data?.status || 'ok';
 }
 
-async function runAlertCheckNow() {
-  const res = await fetch(`${API_BASE}/api/run-alerts`, {
-    method: 'POST'
-  });
-  if (!res.ok) throw new Error('Failed to run alert check.');
-}
-
 async function sendAlertTest(alert) {
   if (!('serviceWorker' in navigator)) throw new Error('Service workers not supported');
   const registration = await navigator.serviceWorker.ready;
@@ -405,19 +406,6 @@ async function sendAlertTest(alert) {
   if (!res.ok) throw new Error('Failed to send alert test.');
   const data = await res.json();
   return data?.status || 'ok';
-}
-
-async function fetchDebugSubscription() {
-  if (!('serviceWorker' in navigator)) throw new Error('Service workers not supported');
-  const registration = await navigator.serviceWorker.ready;
-  if (!registration?.pushManager) throw new Error('Push not supported on this device');
-  const subscription = await registration.pushManager.getSubscription();
-  if (!subscription) throw new Error('Enable push alerts first.');
-  const res = await fetch(
-    `${API_BASE}/api/debug-subscription?endpoint=${encodeURIComponent(subscription.endpoint)}`
-  );
-  if (!res.ok) throw new Error('Failed to load subscription debug.');
-  return res.json();
 }
 
 async function syncAlertsToServer(alerts) {
@@ -550,24 +538,20 @@ export default function App() {
   const [subscribed, setSubscribed] = useState(false);
   const [activeTab, setActiveTab] = useState('listings');
   const [alerts, setAlerts] = useState(() => loadAlertsFromStorage());
-  const [notificationPermission, setNotificationPermission] = useState(
-    typeof Notification !== 'undefined' ? Notification.permission : 'default'
-  );
+  const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission);
   const [didInitFromUrl, setDidInitFromUrl] = useState(false);
-  const [debugEvents, setDebugEvents] = useState([]);
   const [debugEnabled, setDebugEnabled] = useState(loadDebugFlag());
   const [notificationsEnabled, setNotificationsEnabled] = useState(loadNotificationFlag());
   const [lastSearch, setLastSearch] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [hunt, setHunt] = useState('');
   const [freshAlertId, setFreshAlertId] = useState(null);
-  const [workerMeta, setWorkerMeta] = useState({ versionId: 'unknown' });
+  const [workerMeta, setWorkerMeta] = useState({ versionId: 'unknown', status: 'Unknown' });
   const userToggledNotificationsRef = useRef(false);
   const handledNotificationsRef = useRef(loadHandledNotificationIds());
   const didRunStartupNewnessCheckRef = useRef(false);
   const creatingRef = useRef(false);
   const huntRef = useRef(null);
-  const appAndWorkerVersion = `App ${APP_VERSION} · Worker ${workerMeta.versionId}`;
   const isListingsEmpty = activeTab === 'listings' && !lastSearch;
 
   const activeStoreIds = useMemo(() => {
@@ -623,6 +607,7 @@ export default function App() {
     return match ? match.label : 'Unknown store';
   };
   const hasUnreadAlerts = alerts.some((alert) => (Number(alert?.unreadCount) || 0) > 0);
+  const activeAlertCount = alerts.filter((alert) => alert.active).length;
 
   const searchWith = async (storeIds, keywordList) => {
     try {
@@ -686,25 +671,28 @@ export default function App() {
         setStatus('Select at least one store.');
         return;
       }
-      if (typeof Notification === 'undefined') {
-        setNotificationPermission('unsupported');
-        throw new Error('Notifications not supported');
+      const support = readNotificationPermission();
+      if (support === 'unsupported' || support === 'ios') {
+        setNotificationPermission(support);
+        return;
       }
       const currentPermission = Notification.permission;
       if (currentPermission === 'granted') {
         setNotificationPermission('granted');
-      } else if (!requestPermission) {
+      } else if (!requestPermission || currentPermission === 'denied') {
         setNotificationPermission(currentPermission);
-        setStatus('Notifications need permission. Toggle off and on to allow.');
         return;
       } else {
-        const permission = await requestPushPermission();
-        setNotificationPermission(permission);
+        try {
+          const permission = await requestPushPermission();
+          setNotificationPermission(permission);
+        } catch (err) {
+          setNotificationPermission(Notification.permission === 'granted' ? 'granted' : Notification.permission);
+          return;
+        }
       }
       setTimeout(() => {
-        if (typeof Notification !== 'undefined') {
-          setNotificationPermission(Notification.permission);
-        }
+        setNotificationPermission(readNotificationPermission());
       }, 300);
       await subscribeToPush({ keywords, storeIds: activeStoreIds });
       setSubscribed(true);
@@ -713,6 +701,16 @@ export default function App() {
     } catch (err) {
       setStatus(err.message || 'Failed to enable alerts');
     }
+  };
+
+  const turnOnNotifications = () => {
+    userToggledNotificationsRef.current = true;
+    if (notificationsEnabled) {
+      handleSubscribe({ requestPermission: true });
+      return;
+    }
+    setNotificationsEnabled(true);
+    saveNotificationFlag(true);
   };
 
   const handleUnsubscribe = async () => {
@@ -727,20 +725,6 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (typeof Notification === 'undefined') {
-      setNotificationPermission('unsupported');
-      return;
-    }
-    if (Notification.permission === 'default') {
-      Notification.requestPermission().then((permission) => {
-        setNotificationPermission(permission);
-      });
-    } else {
-      setNotificationPermission(Notification.permission);
-    }
-  }, []);
-
-  useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.ready
       .then((registration) => registration?.pushManager?.getSubscription())
@@ -751,24 +735,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (notificationsEnabled === null) {
-      setNotificationsEnabled(true);
-      saveNotificationFlag(true);
+    const permission = readNotificationPermission();
+    if (permission === 'granted' && notificationsEnabled !== false) {
+      if (notificationsEnabled !== true) {
+        setNotificationsEnabled(true);
+        saveNotificationFlag(true);
+        return;
+      }
+      const shouldRequest = userToggledNotificationsRef.current;
+      userToggledNotificationsRef.current = false;
+      handleSubscribe({ requestPermission: shouldRequest });
       return;
     }
     if (notificationsEnabled) {
       const shouldRequest = userToggledNotificationsRef.current;
       userToggledNotificationsRef.current = false;
+      if (permission === 'denied' || permission === 'unsupported' || permission === 'ios') return;
       handleSubscribe({ requestPermission: shouldRequest });
-    } else if (subscribed) {
+    } else if (notificationsEnabled === false && subscribed) {
       handleUnsubscribe();
     }
   }, [notificationsEnabled]);
 
   useEffect(() => {
     const syncPermission = () => {
-      if (typeof Notification === 'undefined') return;
-      setNotificationPermission(Notification.permission);
+      setNotificationPermission(readNotificationPermission());
     };
     const syncSubscription = () => {
       if (!('serviceWorker' in navigator)) return;
@@ -794,11 +785,17 @@ export default function App() {
         const res = await fetch(`${API_BASE}/api/meta?t=${Date.now()}`, {
           cache: 'no-store'
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          setWorkerMeta({ versionId: 'unknown', status: 'Unavailable' });
+          return;
+        }
         const data = await res.json();
-        if (data?.versionId) setWorkerMeta({ versionId: data.versionId });
+        setWorkerMeta({
+          versionId: data?.versionId || 'unknown',
+          status: 'Connected'
+        });
       } catch (err) {
-        // Ignore meta errors
+        setWorkerMeta({ versionId: 'unknown', status: 'Unavailable' });
       }
     };
     fetchMeta();
@@ -833,18 +830,6 @@ export default function App() {
             const newCount = ids.filter((id) => !previousIds.has(id)).length;
             return { alertId: alert.id, newCount };
           } catch (err) {
-            setDebugEvents((prev) => [
-              {
-                id: crypto.randomUUID(),
-                timestamp: new Date().toISOString(),
-                data: {
-                  type: 'startup-alert-newness-error',
-                  alertId: alert.id,
-                  error: err?.message || 'Failed to evaluate startup newness'
-                }
-              },
-              ...prev
-            ].slice(0, 10));
             return { alertId: alert.id, error: true };
           }
         })
@@ -892,23 +877,15 @@ export default function App() {
   }, [alerts]);
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return undefined;
+    const worker = navigator.serviceWorker;
+    if (!worker?.addEventListener) return undefined;
     const handler = (event) => {
-      if (!event?.data) return;
-      if (event.data?.type === 'push') {
+      if (event?.data?.type === 'push') {
         applyAlertBadgeIncrement(event.data?.payload);
       }
-      setDebugEvents((prev) => [
-        {
-          id: crypto.randomUUID(),
-          timestamp: new Date().toISOString(),
-          data: event.data
-        },
-        ...prev
-      ].slice(0, 10));
     };
-    navigator.serviceWorker.addEventListener('message', handler);
-    return () => navigator.serviceWorker.removeEventListener('message', handler);
+    worker.addEventListener('message', handler);
+    return () => worker.removeEventListener('message', handler);
   }, [applyAlertBadgeIncrement]);
 
   useEffect(() => {
@@ -1095,10 +1072,9 @@ export default function App() {
         </header>
       )}
       {activeTab === 'settings' && (
-        <div className="page-title">
+        <header className="page-title">
           <h1>Settings</h1>
-          <span className="version">{appAndWorkerVersion}</span>
-        </div>
+        </header>
       )}
 
       {activeTab === 'listings' && (
@@ -1284,6 +1260,12 @@ export default function App() {
 
       {activeTab === 'alerts' && (
         <>
+            <NotificationNotice
+              placement="alerts"
+              permission={notificationPermission}
+              activeAlertCount={activeAlertCount}
+              onTurnOn={turnOnNotifications}
+            />
             {alerts.length === 0 ? (
               <div className="alerts-empty">
                 <PlushEmptyArtwork />
@@ -1316,7 +1298,7 @@ export default function App() {
                   <div className="alert-header">
                     <div className="alert-meta">
                       <div className="alert-title-row">
-                        <h3>{alert.name}</h3>
+                        <h3>{displayKeyword(alert.name)}</h3>
                         {alert.hasNewItems && (
                           <span className="alert-new-badge">New items ({Math.max(1, Number(alert.unreadCount) || 0)})</span>
                         )}
@@ -1329,21 +1311,23 @@ export default function App() {
                         active={alert.active}
                         onToggle={() => toggleAlert(alert.id)}
                       />
-                      <button
-                        className="subtle"
-                        onClick={async (event) => {
-                          event.stopPropagation();
-                          try {
-                            setStatus('');
-                            const result = await sendAlertTest(alert);
-                            setStatus(`Alert test sent. Status: ${result}`);
-                          } catch (err) {
-                            setStatus(err.message || 'Failed to send alert test.');
-                          }
-                        }}
-                      >
-                        Test
-                      </button>
+                      {debugEnabled && (
+                        <button
+                          className="subtle"
+                          onClick={async (event) => {
+                            event.stopPropagation();
+                            try {
+                              setStatus('');
+                              const result = await sendAlertTest(alert);
+                              setStatus(`Alert test sent. Status: ${result}`);
+                            } catch (err) {
+                              setStatus(err.message || 'Failed to send alert test.');
+                            }
+                          }}
+                        >
+                          Test
+                        </button>
+                      )}
                       <button
                         className="danger"
                         onClick={(event) => {
@@ -1400,157 +1384,71 @@ export default function App() {
       )}
 
       {activeTab === 'settings' && (
-        <>
-          <section className="card">
-            <div className="helper-row">
-            <h2>Notifications</h2>
-            <p className="helper">
-              <span className="badge">{notificationPermission === 'unsupported' ? 'Not supported' : notificationPermission}</span>
-            </p>
-            </div>
-            <div className="toggle-row">
+        <div className="settings-stack">
+          <NotificationNotice
+            placement="settings"
+            permission={notificationPermission}
+            enabled={Boolean(notificationsEnabled)}
+            onEnabledChange={(next) => {
+              userToggledNotificationsRef.current = true;
+              setNotificationsEnabled(next);
+              saveNotificationFlag(next);
+            }}
+          />
+          <section className="settings-section">
+            <h3>Stores</h3>
+            <p className="settings-note">Select stores you want to search in.</p>
+            <StoreToggleGroup
+              stores={stores}
+              value={selectedStoreIds}
+              onValueChange={setSelectedStoreIds}
+            />
+          </section>
+          <Collapsible title="Advanced">
+            <dl className="settings-meta">
               <div>
-                <p className="helper">Alerts notifications</p>
+                <dt>App version</dt>
+                <dd>{APP_VERSION}</dd>
               </div>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={Boolean(notificationsEnabled)}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    userToggledNotificationsRef.current = true;
-                    setNotificationsEnabled(next);
-                    saveNotificationFlag(next);
-                  }}
-                />
-                <span className="slider" />
-              </label>
-            </div>
-          </section>
-          <section className="card">
-            <h2>Stores</h2>
-            <p className="helper">Select stores you want to search in.</p>
-            <div className="store-tags">
-              {stores.map((store) => {
-                const active = selectedStoreIds.includes(store.id);
-                return (
-                  <button
-                    key={store.id}
-                    type="button"
-                    className={`tag ${active ? 'tag-active' : ''}`}
-                    onClick={() => {
-                      setSelectedStoreIds((prev) => {
-                        if (prev.includes(store.id)) return prev.filter((id) => id !== store.id);
-                        return [...prev, store.id];
-                      });
-                    }}
-                  >
-                    <span className="tag-name">{store.label}</span>
-                    <span className="tag-id">ID: {store.id}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-          <section className="card">
-            <div className="toggle-row">
-              <div className=''>
-                <h2>Debug Mode</h2>
-                <p className="helper">Enable extra diagnostics and tools.</p>
+              <div>
+                <dt>Worker version</dt>
+                <dd>{workerMeta.versionId}</dd>
               </div>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={debugEnabled}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setDebugEnabled(next);
-                    saveDebugFlag(next);
-                  }}
-                />
-                <span className="slider" />
-              </label>
+              <div>
+                <dt>Worker status</dt>
+                <dd>{workerMeta.status}</dd>
+              </div>
+            </dl>
+            <div className="settings-row">
+              <div>
+                <p className="settings-label">Debug mode</p>
+                <p className="settings-note">Enable extra diagnostics and tools.</p>
+              </div>
+              <Switch
+                checked={debugEnabled}
+                onCheckedChange={(next) => {
+                  setDebugEnabled(next);
+                  saveDebugFlag(next);
+                }}
+                aria-label="Debug mode"
+              />
             </div>
-          </section>
-          {debugEnabled && (
-            <>
-              <section className="card">
-                <h2>Version</h2>
-                <p className="helper">App version: {APP_VERSION}</p>
-                <p className="helper">Worker version ID: {workerMeta.versionId}</p>
-              </section>
-              <section className="card">
-                <h2>Debug Tools</h2>
-                <div className="field-row">
-                  <button
-                    className="subtle"
-                    onClick={async () => {
-                      try {
-                        setStatus('');
-                        const result = await sendTestNotification();
-                        setStatus(`Test notification sent. Status: ${result}`);
-                      } catch (err) {
-                        setStatus(err.message || 'Failed to send test notification.');
-                      }
-                    }}
-                  >
-                    Send Test Notification
-                  </button>
-                  <button
-                    className="subtle"
-                    onClick={async () => {
-                      try {
-                        setStatus('');
-                        await runAlertCheckNow();
-                        setStatus('Alert check triggered.');
-                      } catch (err) {
-                        setStatus(err.message || 'Failed to run alert check.');
-                      }
-                    }}
-                  >
-                    Run Alert Check
-                  </button>
-                  <button
-                    className="subtle"
-                    onClick={async () => {
-                      try {
-                        setStatus('');
-                        const data = await fetchDebugSubscription();
-                        setDebugEvents((prev) => [
-                          {
-                            id: crypto.randomUUID(),
-                            timestamp: new Date().toISOString(),
-                            data
-                          },
-                          ...prev
-                        ].slice(0, 10));
-                        setStatus('Loaded subscription debug.');
-                      } catch (err) {
-                        setStatus(err.message || 'Failed to load subscription debug.');
-                      }
-                    }}
-                  >
-                    Debug Subscription
-                  </button>
-                </div>
-              </section>
-              <section className="card">
-                <h2>Debug</h2>
-                {debugEvents.length === 0 && (
-                  <p className="helper">No push events received in this session.</p>
-                )}
-                <div className="debug-list">
-                  {debugEvents.map((event) => (
-                    <div key={event.id} className="debug-item">
-                      <div className="debug-time">{event.timestamp}</div>
-                      <pre>{JSON.stringify(event.data, null, 2)}</pre>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </>
-          )}
-        </>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                try {
+                  setStatus('');
+                  const result = await sendTestNotification();
+                  setStatus(`Test notification sent. Status: ${result}`);
+                } catch (err) {
+                  setStatus(err.message || 'Failed to send test notification.');
+                }
+              }}
+            >
+              Send test notification
+            </Button>
+          </Collapsible>
+        </div>
       )}
 
       {status && activeTab !== 'listings' && <p className="status">{status}</p>}

@@ -45,16 +45,58 @@ describe('App', () => {
     expect(document.querySelector('.page')).toContainElement(screen.getByRole('heading', { name: 'Settings' }));
   });
 
-  it('keeps the notification permission line copy inside the page', async () => {
+  it('shows the denied notice for an active alert and hides it when nothing is active', () => {
     vi.stubGlobal('Notification', {
       permission: 'denied',
       requestPermission: vi.fn(async () => 'denied')
     });
+    vi.stubGlobal('PushManager', function PushManager() {});
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { addEventListener() {}, removeEventListener() {}, ready: Promise.resolve({}) }
+    });
+    localStorage.setItem(
+      'ikea-alerts',
+      JSON.stringify([
+        {
+          id: 'paused',
+          name: 'kallax',
+          keywords: ['kallax'],
+          storeIds: ['294'],
+          active: false,
+          unreadCount: 0
+        }
+      ])
+    );
+
+    const paused = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(screen.queryByRole('heading', { name: 'Notifications are blocked' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Notifications need permission. Toggle off and on to allow.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Kallax' })).toBeInTheDocument();
+    paused.unmount();
+
+    localStorage.setItem(
+      'ikea-alerts',
+      JSON.stringify([
+        {
+          id: 'live',
+          name: 'kallax',
+          keywords: ['kallax'],
+          storeIds: ['294'],
+          active: true,
+          unreadCount: 0
+        }
+      ])
+    );
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
-    const line = await screen.findByText('Notifications need permission. Toggle off and on to allow.');
-    expect(document.querySelector('.page')).toContainElement(line);
+    const notice = screen.getByRole('heading', { name: 'Notifications are blocked' });
+    expect(document.querySelector('.page')).toContainElement(notice);
+    expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
+    expect(screen.queryByText('denied')).not.toBeInTheDocument();
     vi.unstubAllGlobals();
+    delete navigator.serviceWorker;
   });
 
   it('shows TRÅDFRI when the keyword is tradfri', async () => {
@@ -165,24 +207,39 @@ describe('App', () => {
     );
   });
 
-  it('runs an alert check without the forced endpoint', async () => {
-    localStorage.setItem('ikea-debug-mode', 'true');
-    const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
-    vi.stubGlobal('fetch', fetchMock);
+  it('keeps alert test buttons behind debug mode and versions behind Advanced', () => {
+    localStorage.setItem(
+      'ikea-alerts',
+      JSON.stringify([
+        {
+          id: 'a1',
+          name: 'kallax',
+          keywords: ['kallax'],
+          storeIds: ['294'],
+          active: true,
+          unreadCount: 0
+        }
+      ])
+    );
 
-    render(<App />);
+    const first = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(screen.queryByRole('button', { name: 'Test' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('heading', { name: 'Settings' }).parentElement).not.toHaveTextContent(/App /);
+    expect(screen.queryByText('App version')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    expect(screen.getByText('App version')).toBeInTheDocument();
+    expect(screen.getByText('Worker version')).toBeInTheDocument();
+    expect(screen.getByText('Worker status')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send test notification' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run alert check/i })).not.toBeInTheDocument();
+    first.unmount();
 
-    expect(screen.queryByRole('button', { name: 'Run Alert Check (Force)' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Run Alert Check' }));
-
-    await waitFor(() => {
-      const runCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/run-alerts'));
-      expect(runCall).toBeTruthy();
-      expect(String(runCall[0])).toBe('/api/run-alerts');
-      expect(runCall[1]).toMatchObject({ method: 'POST' });
-    });
-    expect(screen.getByText('Alert check triggered.')).toBeInTheDocument();
+    localStorage.setItem('ikea-debug-mode', 'true');
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
+    expect(screen.getByRole('button', { name: 'Test' })).toBeInTheDocument();
   });
 
   it('shows a listings error when search fails', async () => {
@@ -274,6 +331,7 @@ describe('App', () => {
         permission: 'granted',
         requestPermission: vi.fn(async () => 'granted')
       });
+      vi.stubGlobal('PushManager', function PushManager() {});
       Object.defineProperty(navigator, 'serviceWorker', {
         configurable: true,
         value: {
@@ -390,7 +448,7 @@ describe('App', () => {
       expect(nextAlerts[0].hasNewItems).toBe(false);
     });
     fireEvent.click(screen.getByRole('button', { name: 'Alerts' }));
-    expect(screen.getByRole('heading', { name: 'billy' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Billy' })).toBeInTheDocument();
     expect(screen.queryByText(/New items/)).not.toBeInTheDocument();
 
     offers = [...offers, { id: 'billy-3', title: 'BILLY door', description: 'glass', storeId: '294' }];
@@ -463,6 +521,7 @@ describe('App', () => {
     fireEvent.change(input, { target: { value: '   ' } });
     expect(save).toBeDisabled();
     fireEvent.change(input, { target: { value: 'kallax' } });
+    expect(input).toHaveValue('kallax');
     expect(save).toBeEnabled();
     fireEvent.keyDown(input, { key: 'Enter' });
 
@@ -474,7 +533,7 @@ describe('App', () => {
       expect(snapshot[stored[0].id]).toEqual(['kallax-1']);
       expect(snapshot.old).toEqual([]);
     });
-    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('kallax');
+    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Kallax');
   });
 
   it('closes the new alert sheet on Escape without creating an alert', async () => {
