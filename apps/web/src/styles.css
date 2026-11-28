@@ -24,18 +24,25 @@ body {
 .app {
   max-width: 960px;
   margin: 0 auto;
-  padding: 32px 20px 96px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
-.app.app-empty-listings {
+.page {
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--color-bg);
+  padding-top: var(--space-6);
+  padding-bottom: 96px;
+  padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
+}
+
+.app-empty-listings .page {
   padding-bottom: 120px;
 }
 
-.app.app-empty-listings .listing-version {
+.app-empty-listings .listing-version {
   margin-top: auto;
 }
 
@@ -1159,15 +1166,16 @@ body {
 }
 
 @media (max-width: 600px) {
-  body {
-    background: var(--color-surface);
-  }
-
   .app {
     max-width: none;
     margin: 0;
-    padding: 0 0 calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page {
     gap: 0;
+    padding-top: 0;
+    padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+    background: var(--color-surface);
   }
 
   .card {
@@ -1181,6 +1189,9 @@ body {
   .listing-shell {
     min-height: calc(100dvh - var(--bottom-nav-height) - env(safe-area-inset-bottom, 0px));
     padding: 0;
+    /* Hero and results already inset their content. Page padding would stack and clip the search. */
+    margin-left: calc(max(var(--space-4), env(safe-area-inset-left, 0px)) * -1);
+    margin-right: calc(max(var(--space-4), env(safe-area-inset-right, 0px)) * -1);
   }
 
   .listing-empty-state {

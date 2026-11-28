@@ -1083,6 +1083,7 @@ export default function App() {
 
   return (
     <div className={`app${isListingsEmpty ? ' app-empty-listings' : ''}`}>
+      <div className="page">
       {activeTab === 'alerts' && (
         <header className="page-title">
           <h1>Alerts</h1>
@@ -1553,6 +1554,7 @@ export default function App() {
       )}
 
       {status && activeTab !== 'listings' && <p className="status">{status}</p>}
+      </div>
 
       <nav className="bottom-nav">
         <button
