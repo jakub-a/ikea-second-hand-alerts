@@ -1,7 +1,19 @@
 name: Deploy Worker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/worker/**'
+      - 'shared/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/worker-deploy.yml'
   workflow_dispatch:
+
+concurrency:
+  group: worker-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
