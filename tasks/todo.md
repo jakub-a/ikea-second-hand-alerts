@@ -100,6 +100,23 @@ Use this for medium/high-risk work where explicit planning is helpful.
   - [x] Worker payload test, service-worker click test, then worker, web unit, build, and smoke checks.
 
 ## Current Task
+- Goal: Point the Pages production build at the worker and show search failures on Listings.
+- Scope in: `VITE_API_BASE` on the Pages build, listings error for failed or non-JSON `/api/items`, confirm worker CORS and that alert/push calls share `API_BASE`.
+- Scope out: worker API behavior, CORS policy changes (`Access-Control-Allow-Origin: *` already covers Pages and preview origins).
+- Plan:
+  - [x] Confirm live Pages `/api/items` returns HTML and the worker allows the Pages origin.
+  - [x] Set `VITE_API_BASE` in `.github/workflows/pages-deploy.yml`.
+  - [x] Show a listings error when search fails or returns non-JSON.
+  - [x] Run worker tests, web unit and smoke tests, actionlint, and a preview search against the worker.
+- Evidence:
+  - Tests/checks run: worker `npm run test:all` 33 passed; web unit 7 passed; smoke 3 passed; notification smoke 2 passed; actionlint 1.7.7 on `pages-deploy.yml` exited 0.
+  - Behavior validation: Pages `/api/items` is `text/html` index.html. Worker `GET /api/items` and OPTIONS from the Pages origin return `access-control-allow-origin: *`. Production bundle inlines the worker origin. Preview search for `billy` in Wrocław returned 2 BILLY items from the worker. HTML responses show "Search returned a non-JSON response." Text/plain JSON still renders listings.
+
+- Review Notes:
+  - Risks: a wrong `VITE_API_BASE` would send production traffic to the wrong host. The value is the existing public worker URL.
+  - Rollback: revert the workflow env and the listings error UI. The previous deploy keeps calling same-origin `/api`.
+
+## Current Task
 - Goal: Auto-deploy the worker on push to `main` for worker-related paths.
 - Scope in: `push` path filter and a non-cancelling concurrency group on `.github/workflows/worker-deploy.yml`.
 - Scope out: changing `npm ci`, `npm run test:all`, secret put, or `npm run deploy`.

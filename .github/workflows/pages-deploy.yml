@@ -20,6 +20,8 @@ jobs:
 
       - run: npm run build
         working-directory: apps/web
+        env:
+          VITE_API_BASE: https://ikea-second-hand-alerts.ikea-second-hand-alerts.workers.dev
 
       - run: npx wrangler pages deploy dist --project-name ikea-second-hand-alerts-web
         working-directory: apps/web

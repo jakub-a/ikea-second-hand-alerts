@@ -264,7 +264,18 @@ async function fetchOffers(storeIds, query) {
   if (normalizedQuery) params.set('query', normalizedQuery);
   const res = await fetch(`${API_BASE}/api/items?${params.toString()}`);
   if (!res.ok) throw new Error('Failed to load offers');
-  const data = await res.json();
+  const contentType =
+    res.headers && typeof res.headers.get === 'function' ? String(res.headers.get('content-type') || '') : '';
+  // The worker currently replies with text/plain JSON. Only an HTML body (the Pages SPA fallback) is a non-JSON response.
+  if (contentType.toLowerCase().includes('text/html')) {
+    throw new Error('Search returned a non-JSON response.');
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new Error('Search returned a non-JSON response.');
+  }
   const normalized = extractOffers(data).map((offer, index) => normalizeOffer(offer, index));
   return sortOffersNewestFirst(normalized);
 }
@@ -476,6 +487,7 @@ export default function App() {
   const [keywords, setKeywords] = useState([]);
   const [offers, setOffers] = useState([]);
   const [status, setStatus] = useState('');
+  const [listingsError, setListingsError] = useState('');
   const [loading, setLoading] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [activeTab, setActiveTab] = useState('listings');
@@ -555,6 +567,7 @@ export default function App() {
     try {
       setLoading(true);
       setStatus('');
+      setListingsError('');
       if (!storeIds || storeIds.length === 0) {
         setStatus('Select at least one store.');
         return;
@@ -569,7 +582,9 @@ export default function App() {
       setStatus(`Loaded ${data.length} items.`);
       setLastSearch({ storeIds, keywords: keywordList });
     } catch (err) {
-      setStatus(err.message || 'Failed to load offers');
+      const message = err.message || 'Failed to load offers';
+      setStatus(message);
+      setListingsError(message);
     } finally {
       setLoading(false);
     }
@@ -1030,6 +1045,11 @@ export default function App() {
                 </button>
               </div>
             </header>
+            {listingsError && (
+              <p className="status listing-error" role="alert">
+                {listingsError}
+              </p>
+            )}
             {!lastSearch && (
               <div className="listing-empty-state" data-node-id="23:1467">
                 <div className="listing-empty-copy-row" data-node-id="23:1516">
