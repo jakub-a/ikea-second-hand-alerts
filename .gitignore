@@ -6,3 +6,4 @@ artifacts
 playwright-report
 test-results
 apps/worker/.wrangler
+vite.config.*.timestamp-*
